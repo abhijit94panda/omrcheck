@@ -1,0 +1,309 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OMR Answer Sheet Checker (50 Questions)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- PDF.js v3.11.174 from cdnjs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    canvas.omr-canvas {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen antialiased">
+
+  <!-- Toast Notification Container (No alert / confirm) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+          50Q
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">OMR Answer Sheet Checker</h1>
+          <p class="text-xs text-slate-500">Auto 4-Square Detection &bull; Auto Set Code (A–D) &bull; Offline Browser App</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span id="keyStatusBadge" class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">
+          Key: 0/50
+        </span>
+        <span id="sheetsStatusBadge" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-medium">
+          Sheets: 0
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- ==================== STEP 1: ANSWER KEY SETUP ==================== -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">1</span>
+          <h2 class="text-sm sm:text-base font-semibold text-slate-900">Answer Key Setup</h2>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- Mode Toggle -->
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button id="modeSingleBtn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-indigo-700 shadow-sm">
+              Single Set
+            </button>
+            <button id="modeMultiBtn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900">
+              Sets A, B, C, D
+            </button>
+          </div>
+          <button id="toggleKeyEditorBtn" type="button" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
+            Hide Editor
+          </button>
+        </div>
+      </div>
+
+      <div id="keyEditorBody" class="p-5 space-y-4">
+        <!-- Set Tabs (Multi-Set Mode) -->
+        <div id="setTabsRow" class="hidden flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-slate-500 mr-1">Edit Key:</span>
+          <button data-set="A" type="button" class="set-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-indigo-600 text-white border-indigo-600">Set A (0/50)</button>
+          <button data-set="B" type="button" class="set-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-white text-slate-700 border-slate-200 hover:bg-slate-50">Set B (0/50)</button>
+          <button data-set="C" type="button" class="set-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-white text-slate-700 border-slate-200 hover:bg-slate-50">Set C (0/50)</button>
+          <button data-set="D" type="button" class="set-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-white text-slate-700 border-slate-200 hover:bg-slate-50">Set D (0/50)</button>
+        </div>
+
+        <!-- PDF Upload & Quick Paste -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <div class="lg:col-span-4 flex flex-wrap items-center gap-2">
+            <label class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5-5m0 0l5 5m-5-5v12"/></svg>
+              <span>Upload Answer Key PDF</span>
+              <input id="keyPdfInput" type="file" accept=".pdf,application/pdf" class="hidden" />
+            </label>
+            <button id="clearKeyBtn" type="button" class="px-3 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-xs font-medium transition-colors">
+              Clear
+            </button>
+          </div>
+
+          <div class="lg:col-span-8 flex flex-col sm:flex-row gap-2">
+            <input id="quickPasteInput" type="text" placeholder="Quick paste 50 answers: e.g. 1-A, 2. B, 3) C... or ABCDABCD..." class="flex-1 px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            <button id="applyPasteBtn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap">
+              Apply Paste
+            </button>
+          </div>
+        </div>
+
+        <!-- 50-Question Interactive Key Grid -->
+        <div id="keyGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-1"></div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 2: BATCH UPLOAD SCANNED OMR SHEETS ==================== -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">2</span>
+          <h2 class="text-sm sm:text-base font-semibold text-slate-900">Batch Upload Scanned OMR Sheets</h2>
+        </div>
+        <button id="clearSheetsBtn" type="button" class="hidden px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors">
+          Clear All Sheets
+        </button>
+      </div>
+
+      <label id="dropZone" class="flex flex-col items-center justify-center w-full border-2 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/30 rounded-2xl p-6 sm:p-8 cursor-pointer transition-all text-center">
+        <svg class="w-9 h-9 text-indigo-500 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+        </svg>
+        <p class="text-sm font-semibold text-slate-800">Click to upload or drag &amp; drop scanned OMR sheets</p>
+        <p class="text-xs text-slate-500 mt-1">Supports multiple JPG/PNG photos or a multi-page scanned PDF. Auto-detects 4 black squares &amp; Set Code.</p>
+        <input id="sheetsInput" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png" multiple class="hidden" />
+      </label>
+
+      <!-- Processing Progress -->
+      <div id="uploadProgressWrap" class="hidden mt-4">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-600 mb-1">
+          <span id="uploadProgressText">Processing sheets...</span>
+          <span id="uploadProgressPct">0%</span>
+        </div>
+        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+          <div id="uploadProgressBar" class="bg-indigo-600 h-2 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 3: VISUAL VERIFICATION ==================== -->
+    <section id="verifierSection" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">3</span>
+          <h2 class="text-sm sm:text-base font-semibold text-slate-900">Visual Verification</h2>
+          <span id="detectStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            Auto-Detected 4 Squares
+          </span>
+        </div>
+
+        <!-- Sheet Navigation -->
+        <div class="flex items-center gap-2">
+          <button id="prevSheetBtn" type="button" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40 transition-colors">
+            &larr; Prev
+          </button>
+          <span id="sheetCounterLabel" class="text-xs font-semibold text-slate-700 px-1.5">Sheet 1 / 1</span>
+          <button id="nextSheetBtn" type="button" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40 transition-colors">
+            Next &rarr;
+          </button>
+        </div>
+      </div>
+
+      <!-- Calibration & Sensitivity Controls -->
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="adjustCornersBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition-all">
+            Adjust 4 Squares: OFF
+          </button>
+          <button id="rerunAutoDetectBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition-colors">
+            Re-run Auto-Detect
+          </button>
+          <button id="applyCornersAllBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition-colors">
+            Apply to All Sheets
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <!-- Sensitivity Slider -->
+          <div class="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+            <label for="sensitivitySlider" class="text-xs font-semibold text-slate-700 whitespace-nowrap">
+              Sensitivity: <span id="sensitivityVal" class="text-indigo-600">26%</span>
+            </label>
+            <input id="sensitivitySlider" type="range" min="10" max="55" value="26" class="w-24 sm:w-28 accent-indigo-600 cursor-pointer" />
+          </div>
+
+          <!-- Subtle Grid Alignment Nudge -->
+          <div class="flex items-center gap-1 bg-white px-2.5 py-1 rounded-xl border border-slate-200 text-xs">
+            <span class="text-slate-500 font-medium mr-1">Nudge:</span>
+            <button id="nudgeLeftBtn" type="button" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700" title="Nudge Left">&larr;</button>
+            <button id="nudgeRightBtn" type="button" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700" title="Nudge Right">&rarr;</button>
+            <button id="nudgeUpBtn" type="button" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700" title="Nudge Up">&uarr;</button>
+            <button id="nudgeDownBtn" type="button" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700" title="Nudge Down">&darr;</button>
+            <button id="nudgeResetBtn" type="button" class="px-1.5 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-medium text-slate-600" title="Reset Nudge">0</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Split View: Canvas Left, Inspector Right -->
+      <div class="grid grid-cols-1 lg:grid-cols-12">
+        <!-- Canvas Container -->
+        <div class="lg:col-span-8 p-4 bg-slate-100/70 flex flex-col items-center border-b lg:border-b-0 lg:border-r border-slate-200">
+          <div class="w-full flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-slate-600">
+            <span id="canvasHelpText">Straightened OMR view (1000&times;650) with auto-graded overlays.</span>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span>Set</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Correct</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Wrong</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full border-2 border-blue-600"></span>Key</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Blank/2x</span>
+            </div>
+          </div>
+
+          <div class="relative w-full overflow-hidden rounded-xl border border-slate-300 bg-slate-900 shadow-inner flex items-center justify-center">
+            <canvas id="omrCanvas" class="omr-canvas max-w-full h-auto block"></canvas>
+          </div>
+        </div>
+
+        <!-- Right Inspector Panel -->
+        <div class="lg:col-span-4 p-4 flex flex-col gap-3.5 bg-white">
+          <!-- Student Name -->
+          <div>
+            <label for="studentNameInput" class="block text-xs font-semibold text-slate-600 mb-1">Sheet Name / Roll No.</label>
+            <input id="studentNameInput" type="text" placeholder="e.g. Roll 14" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+          </div>
+
+          <!-- Auto-Detected Set Code Box -->
+          <div class="p-3 rounded-xl bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] font-semibold text-purple-600 uppercase tracking-wide">Question Set Code</div>
+              <div id="detectedSetLabel" class="text-sm font-bold text-purple-900">Auto-Detected Set: A</div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button data-sheet-set="A" type="button" class="sheet-set-btn w-7 h-7 rounded-lg text-xs font-bold border border-purple-200 bg-white text-purple-800 hover:bg-purple-100">A</button>
+              <button data-sheet-set="B" type="button" class="sheet-set-btn w-7 h-7 rounded-lg text-xs font-bold border border-purple-200 bg-white text-purple-800 hover:bg-purple-100">B</button>
+              <button data-sheet-set="C" type="button" class="sheet-set-btn w-7 h-7 rounded-lg text-xs font-bold border border-purple-200 bg-white text-purple-800 hover:bg-purple-100">C</button>
+              <button data-sheet-set="D" type="button" class="sheet-set-btn w-7 h-7 rounded-lg text-xs font-bold border border-purple-200 bg-white text-purple-800 hover:bg-purple-100">D</button>
+            </div>
+          </div>
+
+          <!-- Score Summary Cards -->
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="p-2 rounded-xl bg-indigo-50 border border-indigo-100">
+              <div class="text-[11px] font-medium text-indigo-600">Score</div>
+              <div id="statScore" class="text-base font-bold text-indigo-900">0/50</div>
+            </div>
+            <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-100">
+              <div class="text-[11px] font-medium text-emerald-600">Correct</div>
+              <div id="statCorrect" class="text-base font-bold text-emerald-800">0</div>
+            </div>
+            <div class="p-2 rounded-xl bg-rose-50 border border-rose-100">
+              <div class="text-[11px] font-medium text-rose-600">Wrong</div>
+              <div id="statWrong" class="text-base font-bold text-rose-800">0</div>
+            </div>
+            <div class="p-2 rounded-xl bg-amber-50 border border-amber-100">
+              <div class="text-[11px] font-medium text-amber-600">Blank/2x</div>
+              <div id="statBlank" class="text-base font-bold text-amber-800">0</div>
+            </div>
+          </div>
+
+          <!-- Compact Q1–Q50 Breakdown -->
+          <div class="flex-1 flex flex-col min-h-0">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-semibold text-slate-700">Q1&ndash;Q50 Breakdown</span>
+              <span class="text-[11px] text-slate-500">Click any Q to override</span>
+            </div>
+            <div id="questionBreakdown" class="thin-scroll overflow-y-auto max-h-[360px] pr-1 grid grid-cols-2 gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 4: RESULTS SUMMARY & CSV EXPORT ==================== -->
+    <section id="resultsSection" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">4</span>
+          <h2 class="text-sm sm:text-base font-semibold text-slate-900">Results Summary</h2>
+        </div>
+        <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
+          Download CSV (Excel)
+        </button>
+      </div>
+
+      <div class="overflow-x-auto">
+        <t
