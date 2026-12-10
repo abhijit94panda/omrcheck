@@ -343,14 +343,6 @@
     .dropzone p { font-size: 12.5px; color: var(--muted); }
 
     /* Verification & Canvas */
-    .nav-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-    }
     .controls-panel {
       display: flex;
       flex-wrap: wrap;
@@ -526,7 +518,7 @@
         <div class="app-logo">50Q</div>
         <div class="app-title">
           <h1>OMR Answer Sheet Checker</h1>
-          <p>Auto 4-Square Detection &bull; Auto Set Code (A–D) &bull; Offline Browser App</p>
+          <p>Calibrated 4-Square Auto-Detect &bull; Auto Set Code (A–D) &bull; Offline Browser App</p>
         </div>
       </div>
       <div class="status-pills">
@@ -637,7 +629,7 @@
 
         <div class="slider-wrap">
           <span>Sensitivity:</span>
-          <input id="sensitivitySlider" type="range" min="8" max="45" value="20" />
+          <input id="sensitivitySlider" type="range" min="10" max="45" value="20" />
           <span id="sensitivityVal">20%</span>
         </div>
 
@@ -734,7 +726,6 @@
     (function () {
       'use strict';
 
-      // Configure PDF.js worker if available
       if (window.pdfjsLib) {
         pdfjsLib.GlobalWorkerOptions.workerSrc =
           'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -743,35 +734,32 @@
       const WARP_W = 1000;
       const WARP_H = 650;
       const OPTIONS = ['A', 'B', 'C', 'D'];
-      const STORAGE_KEY = 'omr_50q_state_v2';
+      const STORAGE_KEY = 'omr_50q_state_v3';
 
-      // Calibrated relative coordinates inside the 4 black corner squares (1000x650 warped space)
-      // Matches Govt. UGHS Mahalikpada 50-question 4-column OMR layout
+      // Exact bubble coordinates measured from actual Govt. UGHS Mahalikpada OMR sheets
+      // inside the 4 solid black corner squares (warped to 1000x650)
       const LAYOUT = {
         setCode: {
-          y: 0.115,
-          xs: [0.305, 0.352, 0.399, 0.446],
-          r: 13
+          y: 0.1030,
+          xs: [0.3186, 0.3702, 0.4218, 0.4710],
+          r: 10
         },
-        // 4 columns: Q1-15, Q16-30, Q31-45, Q46-50
         colXs: [
-          [0.068, 0.111, 0.154, 0.197],
-          [0.309, 0.352, 0.395, 0.438],
-          [0.550, 0.593, 0.636, 0.679],
-          [0.791, 0.834, 0.877, 0.920]
+          [0.0582, 0.1098, 0.1614, 0.2130], // Q1-15
+          [0.3162, 0.3666, 0.4194, 0.4710], // Q16-30
+          [0.5742, 0.6246, 0.6774, 0.7290], // Q31-45
+          [0.8322, 0.8838, 0.9354, 0.9870]  // Q46-50
         ],
-        // 15 rows grouped in 3 blocks of 5
         rowYs: [
-          0.370, 0.406, 0.442, 0.478, 0.514,
-          0.580, 0.616, 0.652, 0.688, 0.724,
-          0.790, 0.826, 0.862, 0.898, 0.934
+          0.3526, 0.3877, 0.4255, 0.4606, 0.4975, // Block 1 (1-5)
+          0.5695, 0.6046, 0.6415, 0.6766, 0.7117, // Block 2 (6-10)
+          0.7837, 0.8197, 0.8548, 0.8908, 0.9258  // Block 3 (11-15)
         ],
-        bubbleR: 12
+        bubbleR: 10
       };
 
-      // Application State
       const state = {
-        mode: 'single', // 'single' | 'multi'
+        mode: 'single',
         activeSetTab: 'A',
         keys: {
           SINGLE: Array(50).fill(''),
@@ -784,13 +772,12 @@
         currentIndex: 0,
         adjustCorners: false,
         showOverlay: true,
-        sensitivity: 20, // percentage contrast threshold
+        sensitivity: 20,
         nudgeX: 0,
         nudgeY: 0,
         draggingHandle: -1
       };
 
-      // DOM References
       const els = {
         keyStatusPill: document.getElementById('keyStatusPill'),
         sheetCountPill: document.getElementById('sheetCountPill'),
@@ -852,7 +839,6 @@
         showToast._t = setTimeout(() => els.toast.classList.remove('show'), 2600);
       }
 
-      // Persistence
       function saveLocal() {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -868,7 +854,7 @@
 
       function loadLocal() {
         try {
-          const raw = localStorage.getItem(STORAGE_KEY);
+          const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('omr_50q_state_v2');
           if (!raw) return;
           const saved = JSON.parse(raw);
           if (saved.mode) state.mode = saved.mode;
@@ -894,13 +880,11 @@
         return arr.filter(v => OPTIONS.includes(v)).length;
       }
 
-      // Render Answer Key UI
       function renderKeyUI() {
         els.modeSingleBtn.classList.toggle('active', state.mode === 'single');
         els.modeMultiBtn.classList.toggle('active', state.mode === 'multi');
         els.setTabsContainer.classList.toggle('hidden', state.mode === 'single');
 
-        // Update set tabs
         document.querySelectorAll('.set-tab').forEach(btn => {
           const s = btn.dataset.set;
           const cnt = countFilled(state.keys[s]);
@@ -908,7 +892,6 @@
           btn.classList.toggle('active', s === state.activeSetTab);
         });
 
-        // Update header status pill
         const activeArr = getCurrentKeyArray();
         const cnt = countFilled(activeArr);
         const label = state.mode === 'single' ? 'Key' : `Set ${state.activeSetTab}`;
@@ -916,7 +899,6 @@
         els.keyStatusPill.className = 'pill ' + (cnt === 50 ? 'ok' : 'warn');
         els.sheetCountPill.textContent = `Sheets: ${state.sheets.length}`;
 
-        // Render 1-50 question buttons
         const frag = document.createDocumentFragment();
         for (let i = 0; i < 50; i++) {
           const item = document.createElement('div');
@@ -951,12 +933,10 @@
         els.keyGrid.appendChild(frag);
       }
 
-      // Parse pasted text or PDF extracted text into 50 answers
       function parseAnswerKeyText(text) {
         const result = Array(50).fill('');
         let found = 0;
 
-        // Pattern 1: numbered pairs like "1-A", "1. B", "1) C", "Q1: D", "01 A"
         const pairRegex = /(?:^|[\s,;|\n])(?:Q\.?\s*)?(\d{1,2})\s*[-.):\s]\s*([A-Da-d])(?=$|[\s,;|\n.)])/g;
         let m;
         while ((m = pairRegex.exec(text)) !== null) {
@@ -968,7 +948,6 @@
           }
         }
 
-        // Fallback Pattern 2: plain sequence of A-D letters (e.g., "ABCDABCD...")
         if (found < 10) {
           const letters = text.toUpperCase().replace(/[^A-D]/g, '');
           if (letters.length >= 10) {
@@ -1021,10 +1000,9 @@
       }
 
       // ============================================================
-      // IMAGE PROCESSING: 4 BLACK CORNER SQUARE DETECTION & WARPING
+      // UPGRADED 4-BLACK-SQUARE AUTO-DETECTOR (ADAPTIVE + PAIR MATCH)
       // ============================================================
 
-      // Auto-detect the 4 solid black corner markers framing the lower half of the OMR sheet
       function autoDetectFourCorners(img) {
         const maxDim = 600;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
@@ -1038,122 +1016,152 @@
         octx.drawImage(img, 0, 0, w, h);
         const data = octx.getImageData(0, 0, w, h).data;
 
-        // Grayscale & Otsu-like adaptive threshold
+        // 1. Grayscale + Integral image for fast local adaptive thresholding (handles shadows)
         const gray = new Uint8Array(w * h);
-        let sum = 0;
-        for (let i = 0, j = 0; i < data.length; i += 4, j++) {
-          const g = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
-          gray[j] = g;
-          sum += g;
+        const integral = new Int32Array((w + 1) * (h + 1));
+        for (let y = 0; y < h; y++) {
+          let rowSum = 0;
+          const rowOff = y * w;
+          const intRow = (y + 1) * (w + 1);
+          const prevIntRow = y * (w + 1);
+          for (let x = 0; x < w; x++) {
+            const p = (rowOff + x) * 4;
+            const g = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+            gray[rowOff + x] = g;
+            rowSum += g;
+            integral[intRow + x + 1] = integral[prevIntRow + x + 1] + rowSum;
+          }
         }
-        const mean = sum / (w * h);
-        const thresh = Math.max(55, Math.min(135, mean * 0.62));
 
-        // Search in 4 quadrants of the lower half of the page
-        // (TL: y 0.35-0.62, x 0.12-0.38; TR: y 0.35-0.62, x 0.68-0.96;
-        //  BL: y 0.68-0.96, x 0.12-0.38; BR: y 0.68-0.96, x 0.68-0.96)
-        const defaults = [
-          { x: 0.21, y: 0.49 }, // TL
-          { x: 0.84, y: 0.49 }, // TR
-          { x: 0.84, y: 0.78 }, // BR
-          { x: 0.21, y: 0.78 }  // BL
-        ];
+        // 2. Local adaptive binary mask (pixel is dark if >= 28 darker than 41x41 neighborhood AND < 120)
+        const bin = new Uint8Array(w * h);
+        const halfWin = 20;
+        const startY = Math.floor(h * 0.35);
+        for (let y = startY; y < h; y++) {
+          const y1 = Math.max(0, y - halfWin);
+          const y2 = Math.min(h - 1, y + halfWin);
+          const intY1 = y1 * (w + 1);
+          const intY2 = (y2 + 1) * (w + 1);
+          const rowOff = y * w;
+          for (let x = 0; x < w; x++) {
+            const g = gray[rowOff + x];
+            if (g >= 120) continue;
+            const x1 = Math.max(0, x - halfWin);
+            const x2 = Math.min(w - 1, x + halfWin);
+            const area = (x2 - x1 + 1) * (y2 - y1 + 1);
+            const sum = integral[intY2 + x2 + 1] - integral[intY1 + x2 + 1]
+                      - integral[intY2 + x1] + integral[intY1 + x1];
+            const localMean = sum / area;
+            if (g < localMean - 26) {
+              bin[rowOff + x] = 1;
+            }
+          }
+        }
 
-        const regions = [
-          { x0: 0.12, x1: 0.40, y0: 0.36, y1: 0.60 }, // TL
-          { x0: 0.65, x1: 0.96, y0: 0.36, y1: 0.60 }, // TR
-          { x0: 0.65, x1: 0.96, y0: 0.68, y1: 0.96 }, // BR
-          { x0: 0.12, x1: 0.40, y0: 0.68, y1: 0.96 }  // BL
-        ];
-
+        // 3. Connected-component search for solid square fiducial markers across FULL lower 65%
         const visited = new Uint8Array(w * h);
-        const detected = [];
+        const cands = [];
+        const minSize = Math.max(6, Math.round(w * 0.014));
+        const maxSize = Math.round(w * 0.065);
 
-        for (let rIdx = 0; rIdx < 4; rIdx++) {
-          const reg = regions[rIdx];
-          const sx0 = Math.floor(reg.x0 * w);
-          const sx1 = Math.floor(reg.x1 * w);
-          const sy0 = Math.floor(reg.y0 * h);
-          const sy1 = Math.floor(reg.y1 * h);
+        for (let y = startY; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const idx = y * w + x;
+            if (!bin[idx] || visited[idx]) continue;
 
-          let bestBlob = null;
-          let bestScore = -1;
+            const queue = [idx];
+            visited[idx] = 1;
+            let minX = x, maxX = x, minY = y, maxY = y;
+            let count = 0, sumX = 0, sumY = 0, sumGray = 0;
+            let head = 0;
 
-          for (let y = sy0; y < sy1; y++) {
-            for (let x = sx0; x < sx1; x++) {
-              const idx = y * w + x;
-              if (visited[idx] || gray[idx] >= thresh) continue;
+            while (head < queue.length && count < 3000) {
+              const cur = queue[head++];
+              const cx = cur % w;
+              const cy = (cur / w) | 0;
+              count++;
+              sumX += cx;
+              sumY += cy;
+              sumGray += gray[cur];
+              if (cx < minX) minX = cx;
+              if (cx > maxX) maxX = cx;
+              if (cy < minY) minY = cy;
+              if (cy > maxY) maxY = cy;
 
-              // BFS flood fill for connected dark blob
-              const queue = [idx];
-              visited[idx] = 1;
-              let minX = x, maxX = x, minY = y, maxY = y;
-              let count = 0;
-              let sumX = 0, sumY = 0;
+              if (cx > 0 && bin[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue.push(cur - 1); }
+              if (cx < w - 1 && bin[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue.push(cur + 1); }
+              if (cy > startY && bin[cur - w] && !visited[cur - w]) { visited[cur - w] = 1; queue.push(cur - w); }
+              if (cy < h - 1 && bin[cur + w] && !visited[cur + w]) { visited[cur + w] = 1; queue.push(cur + w); }
+            }
 
-              let head = 0;
-              while (head < queue.length && count < 2500) {
-                const cur = queue[head++];
-                const cx = cur % w;
-                const cy = (cur / w) | 0;
-                count++;
-                sumX += cx;
-                sumY += cy;
-                if (cx < minX) minX = cx;
-                if (cx > maxX) maxX = cx;
-                if (cy < minY) minY = cy;
-                if (cy > maxY) maxY = cy;
+            const bw = maxX - minX + 1;
+            const bh = maxY - minY + 1;
+            const boxArea = bw * bh;
+            const aspect = bw / bh;
+            const fill = count / boxArea;
+            const meanVal = sumGray / count;
 
-                const neighbors = [cur - 1, cur + 1, cur - w, cur + w];
-                for (let n = 0; n < 4; n++) {
-                  const ni = neighbors[n];
-                  if (ni < 0 || ni >= w * h || visited[ni]) continue;
-                  const nx = ni % w;
-                  const ny = (ni / w) | 0;
-                  if (nx < sx0 || nx >= sx1 || ny < sy0 || ny >= sy1) continue;
-                  if (gray[ni] < thresh) {
-                    visited[ni] = 1;
-                    queue.push(ni);
-                  }
-                }
-              }
+            if (
+              bw >= minSize && bh >= minSize &&
+              bw <= maxSize && bh <= maxSize &&
+              aspect >= 0.70 && aspect <= 1.42 &&
+              fill >= 0.70 && meanVal < 110
+            ) {
+              cands.push({
+                x: (sumX / count) / w,
+                y: (sumY / count) / h,
+                area: count,
+                fill,
+                score: count * fill * (1 - meanVal / 255)
+              });
+            }
+          }
+        }
 
-              const bw = maxX - minX + 1;
-              const bh = maxY - minY + 1;
-              const area = bw * bh;
-              const aspect = bw / bh;
-              const fillRatio = count / area;
-
-              // Filter out thin timing bars (wide & very short) and tiny noise
-              const minSize = Math.max(4, w * 0.008);
-              const maxSize = w * 0.06;
-              if (
-                bw >= minSize && bh >= minSize &&
-                bw <= maxSize && bh <= maxSize &&
-                aspect >= 0.65 && aspect <= 1.55 &&
-                fillRatio >= 0.55
-              ) {
-                const score = count * fillRatio;
-                if (score > bestScore) {
-                  bestScore = score;
-                  bestBlob = {
-                    x: (sumX / count) / w,
-                    y: (sumY / count) / h
-                  };
+        // 4. Pair top & bottom squares on left side (x < 0.45) and right side (x > 0.55)
+        function pickTopBottomPair(group) {
+          if (group.length < 2) return null;
+          const topC = group.sort((a, b) => b.score - a.score).slice(0, 10);
+          let bestPair = null;
+          let bestVal = -1;
+          for (let i = 0; i < topC.length; i++) {
+            for (let j = i + 1; j < topC.length; j++) {
+              const a = topC[i], b = topC[j];
+              const dy = Math.abs(a.y - b.y);
+              const dx = Math.abs(a.x - b.x);
+              const areaRatio = Math.min(a.area, b.area) / Math.max(a.area, b.area);
+              if (dy > 0.20 && dx < 0.14 && areaRatio > 0.55) {
+                const val = (a.score + b.score) * areaRatio;
+                if (val > bestVal) {
+                  bestVal = val;
+                  bestPair = a.y < b.y ? [a, b] : [b, a];
                 }
               }
             }
           }
-
-          detected.push(bestBlob || { ...defaults[rIdx] });
+          return bestPair;
         }
 
-        return detected; // [TL, TR, BR, BL] in normalized [0..1] image coords
+        const leftPair = pickTopBottomPair(cands.filter(c => c.x < 0.45));
+        const rightPair = pickTopBottomPair(cands.filter(c => c.x > 0.55));
+
+        const defaults = [
+          { x: 0.12, y: 0.57 }, // TL
+          { x: 0.88, y: 0.57 }, // TR
+          { x: 0.88, y: 0.96 }, // BR
+          { x: 0.12, y: 0.96 }  // BL
+        ];
+
+        return [
+          leftPair ? { x: leftPair[0].x, y: leftPair[0].y } : defaults[0],
+          rightPair ? { x: rightPair[0].x, y: rightPair[0].y } : defaults[1],
+          rightPair ? { x: rightPair[1].x, y: rightPair[1].y } : defaults[2],
+          leftPair ? { x: leftPair[1].x, y: leftPair[1].y } : defaults[3]
+        ];
       }
 
-      // Compute 3x3 Homography matrix mapping dst -> src for inverse bilinear warping
+      // Compute 3x3 Homography matrix mapping dst -> src
       function computeHomography(srcPts, dstPts) {
-        // Solve 8x8 linear system A * h = b
         const A = [];
         const b = [];
         for (let i = 0; i < 4; i++) {
@@ -1165,7 +1173,6 @@
           b.push(sy);
         }
 
-        // Gaussian elimination with partial pivoting
         const n = 8;
         for (let i = 0; i < n; i++) {
           let maxRow = i;
@@ -1194,7 +1201,6 @@
         return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
       }
 
-      // Perspective-warp source image using its 4 corners into warpCanvas (WARP_W x WARP_H)
       function warpSheetImage(sheet) {
         const img = sheet.img;
         const srcCanvas = document.createElement('canvas');
@@ -1246,7 +1252,6 @@
         return outImg;
       }
 
-      // Measure darkness (0..255, higher = darker) inside a circular bubble
       function measureBubbleDarkness(imgData, cx, cy, r) {
         const d = imgData.data;
         const w = imgData.width;
@@ -1275,11 +1280,10 @@
         return count > 0 ? sumDark / count : 0;
       }
 
-      // Pick filled bubble(s) from 4 darkness scores using relative contrast
       function pickChoice(scores, sensitivityPct) {
         const sorted = [...scores].sort((a, b) => a - b);
-        const baseline = (sorted[0] + sorted[1]) / 2; // average of 2 lightest (unfilled) bubbles
-        const thresholdDelta = Math.max(12, sensitivityPct * 1.45);
+        const baseline = (sorted[0] + sorted[1]) / 2;
+        const thresholdDelta = Math.max(14, sensitivityPct * 1.40);
 
         const marked = [];
         for (let i = 0; i < 4; i++) {
@@ -1292,7 +1296,6 @@
         return '';
       }
 
-      // Evaluate a single sheet
       function evaluateSheet(sheet) {
         const imgData = warpSheetImage(sheet);
         sheet.warpedDataUrl = warpCanvas.toDataURL('image/jpeg', 0.85);
@@ -1320,7 +1323,6 @@
         }
         sheet.detectedAnswers = detectedAnswers;
 
-        // 3. Compare with Answer Key
         computeSheetScore(sheet);
       }
 
@@ -1383,7 +1385,6 @@
         if (!sheet) return;
 
         if (state.adjustCorners) {
-          // Draw original image + 4 draggable corner handles
           const maxW = 900;
           const scale = Math.min(1, maxW / sheet.img.width);
           els.canvas.width = Math.round(sheet.img.width * scale);
@@ -1395,7 +1396,6 @@
             y: p.y * els.canvas.height
           }));
 
-          // Draw quad outline
           ctx.strokeStyle = '#22d3ee';
           ctx.lineWidth = 3;
           ctx.beginPath();
@@ -1406,7 +1406,6 @@
           ctx.closePath();
           ctx.stroke();
 
-          // Draw corner handles
           const labels = ['TL', 'TR', 'BR', 'BL'];
           pts.forEach((p, idx) => {
             ctx.beginPath();
@@ -1427,7 +1426,6 @@
           els.canvasHint.innerHTML =
             'Drag the 4 handles (<strong>TL, TR, BR, BL</strong>) directly onto the <strong>4 solid black corner squares</strong>, then turn Adjust 4 Squares OFF.';
         } else {
-          // Draw warped image + color-coded grading overlay
           els.canvas.width = WARP_W;
           els.canvas.height = WARP_H;
 
@@ -1436,14 +1434,14 @@
             const nx = state.nudgeX;
             const ny = state.nudgeY;
 
-            // 1. Set Code overlay
+            // Set Code overlay
             const activeSet = sheet.setOverride === 'AUTO' ? sheet.detectedSet : sheet.setOverride;
             LAYOUT.setCode.xs.forEach((rx, idx) => {
               const cx = rx * WARP_W + nx;
               const cy = LAYOUT.setCode.y * WARP_H + ny;
               const opt = OPTIONS[idx];
               ctx.beginPath();
-              ctx.arc(cx, cy, LAYOUT.setCode.r, 0, Math.PI * 2);
+              ctx.arc(cx, cy, LAYOUT.setCode.r + 2, 0, Math.PI * 2);
               if (opt === activeSet) {
                 ctx.fillStyle = 'rgba(147, 51, 234, 0.35)';
                 ctx.fill();
@@ -1451,13 +1449,13 @@
                 ctx.lineWidth = 3;
                 ctx.stroke();
               } else {
-                ctx.strokeStyle = 'rgba(147, 51, 234, 0.35)';
+                ctx.strokeStyle = 'rgba(147, 51, 234, 0.4)';
                 ctx.lineWidth = 1.5;
                 ctx.stroke();
               }
             });
 
-            // 2. 50 Questions overlay
+            // 50 Questions overlay
             const keyArr = state.mode === 'single'
               ? state.keys.SINGLE
               : (state.keys[sheet.effectiveSet] || state.keys.A);
@@ -1474,7 +1472,7 @@
                 const opt = OPTIONS[oIdx];
 
                 ctx.beginPath();
-                ctx.arc(cx, cy, LAYOUT.bubbleR, 0, Math.PI * 2);
+                ctx.arc(cx, cy, LAYOUT.bubbleR + 1, 0, Math.PI * 2);
 
                 if (ans === 'DOUBLE') {
                   ctx.strokeStyle = '#f59e0b';
@@ -1492,7 +1490,7 @@
                   ctx.lineWidth = 2.5;
                   ctx.stroke();
                 } else {
-                  ctx.strokeStyle = 'rgba(100, 116, 139, 0.28)';
+                  ctx.strokeStyle = 'rgba(100, 116, 139, 0.32)';
                   ctx.lineWidth = 1;
                   ctx.stroke();
                 }
@@ -1514,7 +1512,6 @@
         }
       }
 
-      // Pointer Events for dragging corners (Mouse + Touch)
       function getCanvasPoint(e) {
         const rect = els.canvas.getBoundingClientRect();
         const clientX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -1552,8 +1549,8 @@
         const pt = getCanvasPoint(e);
         const sheet = state.sheets[state.currentIndex];
         sheet.corners[state.draggingHandle] = {
-          x: Math.max(0.01, Math.min(0.99, pt.x / els.canvas.width)),
-          y: Math.max(0.01, Math.min(0.99, pt.y / els.canvas.height))
+          x: Math.max(0.005, Math.min(0.995, pt.x / els.canvas.width)),
+          y: Math.max(0.005, Math.min(0.995, pt.y / els.canvas.height))
         };
         renderCanvas();
       }
@@ -1596,21 +1593,18 @@
         els.studentNameInput.value = sheet.name;
         els.studentRollInput.value = sheet.roll;
 
-        // Set override buttons
         document.querySelectorAll('.set-ov-btn').forEach(btn => {
           btn.classList.toggle('btn-primary', btn.dataset.set === sheet.setOverride);
         });
 
-        // Stats
         els.statScore.textContent = `${sheet.score} / 50`;
         els.statCorrect.textContent = sheet.correct;
         els.statWrong.textContent = sheet.wrong;
         els.statBlank.textContent = sheet.blank;
         els.statSet.textContent = state.mode === 'single'
-          ? 'Single'
+          ? (sheet.detectedSet ? `Single (${sheet.detectedSet})` : 'Single')
           : (sheet.effectiveSet + (sheet.setOverride === 'AUTO' ? ' (Auto)' : ''));
 
-        // Question Breakdown Chips
         const keyArr = state.mode === 'single'
           ? state.keys.SINGLE
           : (state.keys[sheet.effectiveSet] || state.keys.A);
@@ -1869,7 +1863,6 @@
         showToast(`Applied ${found} answers`);
       });
 
-      // Sheet Upload Dropzone
       els.sheetDropzone.addEventListener('click', () => els.sheetFileInput.click());
       els.sheetFileInput.addEventListener('change', e => {
         handleSheetFiles(e.target.files);
@@ -1896,7 +1889,6 @@
         showToast('All sheets cleared');
       });
 
-      // Navigation & Metadata
       els.prevSheetBtn.addEventListener('click', () => {
         if (state.currentIndex > 0) {
           state.currentIndex--;
@@ -1938,7 +1930,6 @@
         });
       });
 
-      // Calibration Controls
       els.adjustCornersBtn.addEventListener('click', () => {
         state.adjustCorners = !state.adjustCorners;
         els.adjustCornersBtn.textContent = `Adjust 4 Squares: ${state.adjustCorners ? 'ON' : 'OFF'}`;
@@ -1993,15 +1984,14 @@
         saveLocal();
         reprocessAllSheets();
       }
-      els.nudgeLeft.addEventListener('click', () => applyNudge(-4, 0));
-      els.nudgeRight.addEventListener('click', () => applyNudge(4, 0));
-      els.nudgeUp.addEventListener('click', () => applyNudge(0, -4));
-      els.nudgeDown.addEventListener('click', () => applyNudge(0, 4));
+      els.nudgeLeft.addEventListener('click', () => applyNudge(-3, 0));
+      els.nudgeRight.addEventListener('click', () => applyNudge(3, 0));
+      els.nudgeUp.addEventListener('click', () => applyNudge(0, -3));
+      els.nudgeDown.addEventListener('click', () => applyNudge(0, 3));
       els.nudgeReset.addEventListener('click', () => applyNudge(0, 0, true));
 
       els.exportCsvBtn.addEventListener('click', exportCSV);
 
-      // Initialize
       loadLocal();
       els.sensitivitySlider.value = state.sensitivity;
       els.sensitivityVal.textContent = `${state.sensitivity}%`;
