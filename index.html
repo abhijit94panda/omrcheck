@@ -524,6 +524,72 @@
       color: var(--primary);
       font-weight: 600;
     }
+    /* Roll No. Prompt Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 10000;
+      backdrop-filter: blur(2px);
+    }
+    .modal-card {
+      background: #fff;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 460px;
+      padding: 18px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.28);
+      border: 1px solid var(--border);
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .modal-header h3 { font-size: 16px; font-weight: 700; color: var(--text); }
+    .modal-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #e0e7ff;
+      color: var(--primary);
+    }
+    .modal-preview-wrap {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #f8fafc;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+    .modal-preview-wrap img {
+      width: 100%;
+      max-height: 150px;
+      object-fit: contain;
+      display: block;
+    }
+    .modal-field { margin-bottom: 10px; }
+    .modal-field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-top: 14px;
+    }
+
     .toast {
       position: fixed;
       bottom: 18px;
@@ -770,6 +836,31 @@
     </section>
   </div>
 
+  <!-- Automatic Roll No. Entry Modal -->
+  <div id="rollModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rollModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="rollModalTitle">Enter Roll No.</h3>
+        <span id="rollModalCounter" class="modal-badge">Sheet 1 of 1</span>
+      </div>
+      <div class="modal-preview-wrap">
+        <img id="rollModalPreview" alt="Student header preview" />
+      </div>
+      <div class="modal-field">
+        <label for="rollModalRollInput">Roll No. (Required for Report Card)</label>
+        <input id="rollModalRollInput" type="text" placeholder="e.g. 01" autocomplete="off" />
+      </div>
+      <div class="modal-field">
+        <label for="rollModalNameInput">Student Name (Optional)</label>
+        <input id="rollModalNameInput" type="text" placeholder="Enter student name or leave file name" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button id="rollModalSkipBtn" class="btn btn-sm" type="button">Skip</button>
+        <button id="rollModalSaveBtn" class="btn btn-primary" type="button">Save &amp; Continue</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -878,6 +969,13 @@
         resultsTableBody: document.getElementById('resultsTableBody'),
         exportPdfBtn: document.getElementById('exportPdfBtn'),
         exportCsvBtn: document.getElementById('exportCsvBtn'),
+        rollModal: document.getElementById('rollModal'),
+        rollModalCounter: document.getElementById('rollModalCounter'),
+        rollModalPreview: document.getElementById('rollModalPreview'),
+        rollModalRollInput: document.getElementById('rollModalRollInput'),
+        rollModalNameInput: document.getElementById('rollModalNameInput'),
+        rollModalSkipBtn: document.getElementById('rollModalSkipBtn'),
+        rollModalSaveBtn: document.getElementById('rollModalSaveBtn'),
         toast: document.getElementById('toast')
       };
 
@@ -1996,46 +2094,46 @@
 
           // 1. Top Header Banner
           doc.setFillColor(30, 41, 59);
-          doc.rect(margin, 9, contentW, 13, 'F');
+          doc.rect(margin, 8, contentW, 11, 'F');
           doc.setTextColor(255, 255, 255);
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(12);
-          doc.text(schoolHeader, margin + 4, 15.5);
+          doc.setFontSize(11.5);
+          doc.text(schoolHeader, margin + 4, 14.8);
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(8.5);
-          doc.text(`Date: ${todayStr}`, pageW - margin - 4, 15.5, { align: 'right' });
+          doc.text(`Date: ${todayStr}`, pageW - margin - 4, 14.8, { align: 'right' });
 
           // 2. Student Details Strip
           doc.setFillColor(248, 250, 252);
           doc.setDrawColor(203, 213, 225);
           doc.setLineWidth(0.3);
-          doc.rect(margin, 22, contentW, 10, 'FD');
+          doc.rect(margin, 19, contentW, 9, 'FD');
           doc.setTextColor(15, 23, 42);
           doc.setFontSize(9.5);
           doc.setFont('helvetica', 'bold');
-          doc.text('Student:', margin + 3, 28.2);
+          doc.text('Student:', margin + 3, 24.8);
           doc.setFont('helvetica', 'normal');
-          doc.text(String(s.name || '-').slice(0, 38), margin + 19, 28.2);
+          doc.text(String(s.name || '-').slice(0, 38), margin + 19, 24.8);
 
           doc.setFont('helvetica', 'bold');
-          doc.text('Roll No.:', margin + 102, 28.2);
-          doc.setFont('helvetica', 'normal');
-          doc.text(String(s.roll || '-').slice(0, 14), margin + 118, 28.2);
+          doc.text('Roll No.:', margin + 102, 24.8);
+          doc.setFont('helvetica', 'bold');
+          doc.text(String(s.roll || '-').slice(0, 14), margin + 118, 24.8);
 
           doc.setFont('helvetica', 'bold');
-          doc.text('Set Code:', margin + 150, 28.2);
+          doc.text('Set Code:', margin + 150, 24.8);
           doc.setTextColor(126, 34, 206);
           const setDisp = state.mode === 'single'
             ? (s.detectedSet ? `Single (${s.detectedSet})` : 'Single')
             : s.effectiveSet;
-          doc.text(setDisp, margin + 168, 28.2);
+          doc.text(setDisp, margin + 168, 24.8);
 
-          // 3. Score Summary Boxes (6 boxes: Set, Marks, Total Answered, Correct, Wrong, Blank/Double)
-          const boxY = 34;
-          const boxH = 14;
+          // 3. Score Summary Boxes (6 boxes: Set, OMR Marks, Total Answered, Correct, Wrong, Blank/Double)
+          const boxY = 30;
+          const boxH = 12.5;
           const boxes = [
             { label: 'SET CODE', val: s.detectedSet || s.effectiveSet, rgb: [126, 34, 206] },
-            { label: 'MARKS', val: `${s.score}/50 (${pct})`, rgb: [15, 23, 42] },
+            { label: 'OMR MARKS', val: `${s.score}/50 (${pct})`, rgb: [15, 23, 42] },
             { label: 'ANSWERED', val: String(s.answered), rgb: [37, 99, 235] },
             { label: 'CORRECT', val: String(s.correct), rgb: [22, 163, 74] },
             { label: 'WRONG', val: String(s.wrong), rgb: [220, 38, 38] },
@@ -2051,87 +2149,83 @@
 
             doc.setTextColor(100, 116, 139);
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7);
-            doc.text(b.label, bx + boxW / 2, boxY + 4.8, { align: 'center' });
+            doc.setFontSize(6.8);
+            doc.text(b.label, bx + boxW / 2, boxY + 4.3, { align: 'center' });
 
             doc.setTextColor(b.rgb[0], b.rgb[1], b.rgb[2]);
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(10.5);
-            doc.text(b.val, bx + boxW / 2, boxY + 11.2, { align: 'center' });
+            doc.setFontSize(10);
+            doc.text(b.val, bx + boxW / 2, boxY + 10.2, { align: 'center' });
           });
 
           // 4. Legend Bar for Annotated OMR Layout
-          const legY = 53;
-          doc.setFontSize(8);
+          const legY = 47;
+          doc.setFontSize(7.8);
           doc.setFont('helvetica', 'bold');
           doc.setTextColor(15, 23, 42);
           doc.text('Evaluated OMR Sheet:', margin, legY);
 
-          // Vector tick legend
-          drawPdfVectorTick(doc, margin + 40, legY - 1, 2.8);
+          drawPdfVectorTick(doc, margin + 39, legY - 1, 2.6);
           doc.setTextColor(22, 163, 74);
-          doc.text('Correct', margin + 43, legY);
+          doc.text('Correct', margin + 42, legY);
 
-          // Vector cross legend
-          drawPdfVectorCross(doc, margin + 62, legY - 1, 2.8);
+          drawPdfVectorCross(doc, margin + 60, legY - 1, 2.6);
           doc.setTextColor(220, 38, 38);
-          doc.text('Wrong', margin + 65, legY);
+          doc.text('Wrong', margin + 63, legY);
 
-          // Blue circle + dot legend
           doc.setDrawColor(29, 78, 216);
           doc.setLineWidth(0.45);
-          doc.circle(margin + 83, legY - 1, 1.5, 'S');
+          doc.circle(margin + 80, legY - 1, 1.4, 'S');
           doc.setFillColor(29, 78, 216);
-          doc.circle(margin + 83, legY - 1, 0.5, 'F');
+          doc.circle(margin + 80, legY - 1, 0.45, 'F');
           doc.setTextColor(29, 78, 216);
-          doc.text('Correct Key', margin + 86, legY);
+          doc.text('Correct Key', margin + 83, legY);
 
-          // Amber circle legend
           doc.setDrawColor(217, 119, 6);
-          doc.circle(margin + 112, legY - 1, 1.5, 'S');
+          doc.circle(margin + 108, legY - 1, 1.4, 'S');
           doc.setTextColor(180, 83, 9);
-          doc.text('Double Marked', margin + 115, legY);
+          doc.text('Double Marked', margin + 111, legY);
 
           // 5. Annotated Color OMR Sheet Image (with ✓ / ✗ marks inside bubbles)
-          const imgY = 55.5;
-          const imgW = contentW; // 188mm
-          const imgH = imgW * (WARP_H / WARP_W); // 122.2mm
+          const imgY = 49;
+          const imgW = 176;
+          const imgX = (pageW - imgW) / 2;
+          const imgH = imgW * (WARP_H / WARP_W); // 114.4mm -> ends at 163.4mm
           const annotatedUrl = await buildAnnotatedSheetDataUrl(s);
-          doc.addImage(annotatedUrl, 'JPEG', margin, imgY, imgW, imgH);
+          doc.addImage(annotatedUrl, 'JPEG', imgX, imgY, imgW, imgH);
           doc.setDrawColor(100, 116, 139);
           doc.setLineWidth(0.4);
-          doc.rect(margin, imgY, imgW, imgH, 'S');
+          doc.rect(imgX, imgY, imgW, imgH, 'S');
 
-          // 6. Compact 50-Question Response Table (5 columns x 10 rows) for crystal-clear B&W readability
-          const tblY = imgY + imgH + 6; // ~183.7mm
+          // 6. Compact 50-Question Response Table (5 columns x 10 rows)
+          const tblY = 168.5;
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8.5);
+          doc.setFontSize(8.2);
           doc.setTextColor(15, 23, 42);
           doc.text('Question-wise Response & Answer Key Summary (B&W Print Friendly)', margin, tblY);
 
-          const startY = tblY + 2.5;
+          const startY = tblY + 2;
           const colsCount = 5;
           const gapX = 2.5;
-          const colW = (contentW - gapX * (colsCount - 1)) / colsCount; // 35.6mm
-          const headH = 6;
-          const rowH = 7.4;
+          const colW = (contentW - gapX * (colsCount - 1)) / colsCount;
+          const headH = 5.5;
+          const rowH = 6.1; // 10 rows = 61mm -> ends at 237mm
 
           for (let c = 0; c < colsCount; c++) {
             const cx = margin + c * (colW + gapX);
 
-            // Column Header
             doc.setFillColor(241, 245, 249);
             doc.setDrawColor(148, 163, 184);
             doc.setLineWidth(0.25);
             doc.rect(cx, startY, colW, headH, 'FD');
 
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7.2);
+            doc.setFontSize(7);
             doc.setTextColor(51, 65, 85);
-            doc.text('Q#', cx + 3.5, startY + 4.1, { align: 'center' });
-            doc.text('Ans', cx + 12.5, startY + 4.1, { align: 'center' });
-            doc.text('Key', cx + 21.5, startY + 4.1, { align: 'center' });
-            doc.text('Res', cx + 30.8, startY + 4.1, { align: 'center' });
+            doc.text('Q#', cx + 3.5, startY + 3.8, { align: 'center' });
+            doc.text('Ans', cx + 12.5, startY + 3.8, { align: 'center' });
+            doc.text('Key', cx + 21.5, startY + 3.8, { align: 'center' });
+            doc.text('Res', cx + 30.8, startY + 3.8, { align: 'center' });
 
             for (let r = 0; r < 10; r++) {
               const qIdx = c * 10 + r;
@@ -2143,7 +2237,6 @@
               if (ans === 'DOUBLE') status = 'double';
               else if (ans && key !== '-') status = ans === key ? 'correct' : 'wrong';
 
-              // Subtle row tint
               if (status === 'correct') doc.setFillColor(240, 253, 244);
               else if (status === 'wrong') doc.setFillColor(254, 242, 242);
               else doc.setFillColor(255, 255, 255);
@@ -2153,36 +2246,84 @@
               doc.rect(cx, ry, colW, rowH, 'FD');
 
               doc.setFont('helvetica', 'bold');
-              doc.setFontSize(7.6);
+              doc.setFontSize(7.4);
               doc.setTextColor(71, 85, 105);
-              doc.text(String(qIdx + 1), cx + 3.5, ry + 4.9, { align: 'center' });
+              doc.text(String(qIdx + 1), cx + 3.5, ry + 4.2, { align: 'center' });
 
               doc.setTextColor(15, 23, 42);
               const dispAns = ans === 'DOUBLE' ? 'DBL' : (ans || '-');
-              doc.text(dispAns, cx + 12.5, ry + 4.9, { align: 'center' });
+              doc.text(dispAns, cx + 12.5, ry + 4.2, { align: 'center' });
 
               doc.setFont('helvetica', 'normal');
               doc.setTextColor(29, 78, 216);
-              doc.text(key, cx + 21.5, ry + 4.9, { align: 'center' });
+              doc.text(key, cx + 21.5, ry + 4.2, { align: 'center' });
 
-              // Result symbol (vector ✓ / ✗ / -)
               if (status === 'correct') {
-                drawPdfVectorTick(doc, cx + 30.8, ry + 3.7, 3.0);
+                drawPdfVectorTick(doc, cx + 30.8, ry + 3.1, 2.7);
               } else if (status === 'wrong') {
-                drawPdfVectorCross(doc, cx + 30.8, ry + 3.7, 2.8);
+                drawPdfVectorCross(doc, cx + 30.8, ry + 3.1, 2.5);
               } else {
                 doc.setFont('helvetica', 'bold');
                 doc.setTextColor(180, 83, 9);
-                doc.text(status === 'double' ? 'DBL' : '-', cx + 30.8, ry + 4.9, { align: 'center' });
+                doc.text(status === 'double' ? 'DBL' : '-', cx + 30.8, ry + 4.2, { align: 'center' });
               }
             }
           }
 
+          // 7. Report Card Marks Box: Objective (OMR) + Subjective + Total
+          const rcY = 241.5;
+          const rcH = 18;
+          const rcCols = [
+            { title: 'MARK IN OBJECTIVE (OMR)', val: `${s.score} / 50`, fill: [248, 250, 252] },
+            { title: 'MARK IN SUBJECTIVE', val: '', fill: [255, 255, 255] },
+            { title: 'TOTAL MARKS', val: '', fill: [255, 255, 255] }
+          ];
+          const rcW = contentW / 3;
+          rcCols.forEach((col, ci) => {
+            const x = margin + ci * rcW;
+            // Header strip
+            doc.setFillColor(241, 245, 249);
+            doc.setDrawColor(100, 116, 139);
+            doc.setLineWidth(0.35);
+            doc.rect(x, rcY, rcW, 6, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.6);
+            doc.setTextColor(30, 41, 59);
+            doc.text(col.title, x + rcW / 2, rcY + 4.1, { align: 'center' });
+
+            // Value / Writable area
+            doc.setFillColor(col.fill[0], col.fill[1], col.fill[2]);
+            doc.rect(x, rcY + 6, rcW, rcH - 6, 'FD');
+
+            if (col.val) {
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(12);
+              doc.setTextColor(15, 23, 42);
+              doc.text(col.val, x + rcW / 2, rcY + 13.8, { align: 'center' });
+            }
+          });
+
+          // 8. Signature Section (Below Subjective & Total)
+          const sigY = 278;
+          doc.setDrawColor(71, 85, 105);
+          doc.setLineWidth(0.35);
+          // Left signature line
+          doc.line(margin + 6, sigY, margin + 68, sigY);
+          // Right signature line
+          doc.line(pageW - margin - 68, sigY, pageW - margin - 6, sigY);
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(30, 41, 59);
+          doc.text('Signature of Class Teacher', margin + 37, sigY + 4.8, { align: 'center' });
+          doc.text('Signature of Parent / Guardian', pageW - margin - 37, sigY + 4.8, { align: 'center' });
+
           // Footer
           doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7.5);
+          doc.setFontSize(7.2);
           doc.setTextColor(100, 116, 139);
-          doc.text(`Page ${idx + 1} of ${sheetList.length}  |  Generated by OMR Answer Sheet Checker`, pageW / 2, 291, { align: 'center' });
+          doc.text(`Page ${idx + 1} of ${sheetList.length}  |  Generated by OMR Answer Sheet Checker`, pageW / 2, 292, { align: 'center' });
         }
 
         const safeName = `${fileNamePrefix}_${new Date().toISOString().slice(0, 10)}.pdf`;
@@ -2244,11 +2385,81 @@
 
         els.uploadStatus.textContent = '';
         if (added > 0) {
-          state.currentIndex = state.sheets.length - added;
+          const firstNewIdx = state.sheets.length - added;
+          state.currentIndex = firstNewIdx;
           renderCurrentSheet();
           renderResultsTable();
           showToast(`Processed ${added} OMR sheet(s)`);
+          const newIndices = [];
+          for (let i = firstNewIdx; i < state.sheets.length; i++) newIndices.push(i);
+          openRollPromptQueue(newIndices);
         }
+      }
+
+      // ============================================================
+      // AUTOMATIC ROLL NO. PROMPT MODAL ON UPLOAD
+      // ============================================================
+
+      let rollPromptQueue = [];
+      let rollPromptPos = 0;
+
+      function createHeaderCropDataUrl(img) {
+        // Crop upper-middle section (28% to 54% height) where Roll No. & Name are written
+        const sy = Math.floor(img.height * 0.28);
+        const sh = Math.max(40, Math.floor(img.height * 0.26));
+        const c = document.createElement('canvas');
+        const targetW = Math.min(720, img.width);
+        const scale = targetW / img.width;
+        c.width = targetW;
+        c.height = Math.round(sh * scale);
+        c.getContext('2d').drawImage(img, 0, sy, img.width, sh, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.85);
+      }
+
+      function openRollPromptQueue(indices) {
+        if (!indices || !indices.length) return;
+        rollPromptQueue = indices;
+        rollPromptPos = 0;
+        showRollPromptAt(0);
+      }
+
+      function showRollPromptAt(pos) {
+        if (pos >= rollPromptQueue.length) {
+          els.rollModal.classList.add('hidden');
+          renderCurrentSheet();
+          renderResultsTable();
+          return;
+        }
+        rollPromptPos = pos;
+        const sheetIdx = rollPromptQueue[pos];
+        const sheet = state.sheets[sheetIdx];
+        if (!sheet) {
+          showRollPromptAt(pos + 1);
+          return;
+        }
+        state.currentIndex = sheetIdx;
+        els.rollModalCounter.textContent = `Sheet ${pos + 1} of ${rollPromptQueue.length}`;
+        els.rollModalPreview.src = createHeaderCropDataUrl(sheet.img);
+        els.rollModalRollInput.value = sheet.roll || '';
+        els.rollModalNameInput.value = sheet.name || '';
+        els.rollModalSaveBtn.textContent =
+          pos < rollPromptQueue.length - 1 ? 'Save & Next →' : 'Save & Done';
+        els.rollModal.classList.remove('hidden');
+        setTimeout(() => {
+          els.rollModalRollInput.focus();
+          els.rollModalRollInput.select();
+        }, 60);
+      }
+
+      function saveCurrentRollPrompt() {
+        const sheetIdx = rollPromptQueue[rollPromptPos];
+        const sheet = state.sheets[sheetIdx];
+        if (sheet) {
+          sheet.roll = els.rollModalRollInput.value.trim();
+          const enteredName = els.rollModalNameInput.value.trim();
+          if (enteredName) sheet.name = enteredName;
+        }
+        showRollPromptAt(rollPromptPos + 1);
       }
 
       function addSheetFromImage(img, name) {
@@ -2522,6 +2733,21 @@
       });
 
       els.exportCsvBtn.addEventListener('click', exportCSV);
+
+      els.rollModalSaveBtn.addEventListener('click', saveCurrentRollPrompt);
+      els.rollModalSkipBtn.addEventListener('click', () => showRollPromptAt(rollPromptPos + 1));
+      els.rollModalRollInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveCurrentRollPrompt();
+        }
+      });
+      els.rollModalNameInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveCurrentRollPrompt();
+        }
+      });
 
       loadLocal();
       els.sensitivitySlider.value = state.sensitivity;
