@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>OMR Answer Sheet Checker — 50 Questions</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --primary: #4f46e5;
@@ -266,53 +267,61 @@
       border-color: var(--primary);
     }
 
-    /* Answer Key Grid */
+    /* Answer Key Grid: Top-to-Bottom */
     .key-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
+      grid-template-columns: 1fr;
+      gap: 7px;
       margin-top: 14px;
     }
-    @media (min-width: 640px) {
-      .key-grid { grid-template-columns: repeat(4, 1fr); }
-    }
-    @media (min-width: 960px) {
-      .key-grid { grid-template-columns: repeat(5, 1fr); }
+    @media (min-width: 768px) {
+      .key-grid {
+        grid-template-columns: repeat(4, 1fr);
+        grid-template-rows: repeat(15, auto);
+        grid-auto-flow: column;
+      }
     }
     .key-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 6px 8px;
+      padding: 8px 12px;
       border: 1px solid var(--border);
       border-radius: 10px;
       background: #fafafa;
-      gap: 4px;
+      gap: 8px;
     }
     .key-qnum {
-      font-size: 12.5px;
+      font-size: 13.5px;
       font-weight: 700;
       color: var(--muted);
-      min-width: 24px;
+      min-width: 30px;
     }
     .key-opts {
       display: flex;
-      gap: 3px;
+      gap: 8px;
+    }
+    @media (min-width: 768px) {
+      .key-item { padding: 6px 8px; gap: 4px; }
+      .key-opts { gap: 4px; }
     }
     .opt-btn {
-      width: 26px;
-      height: 26px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       border: 1px solid #cbd5e1;
       background: #fff;
       color: #475569;
-      font-size: 11.5px;
+      font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       transition: all 0.12s;
+    }
+    @media (min-width: 768px) {
+      .opt-btn { width: 27px; height: 27px; font-size: 11.5px; }
     }
     .opt-btn.selected {
       background: var(--primary);
@@ -436,15 +445,14 @@
     .val.amber { color: var(--amber); }
     .val.purple { color: var(--purple); }
 
-    /* Breakdown Grid */
+    /* Breakdown Grid: Top-to-Bottom (Q1-15, Q16-30, Q31-45, Q46-50 matching OMR sheet) */
     .breakdown-grid {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(15, auto);
+      grid-auto-flow: column;
       gap: 6px;
       margin-top: 10px;
-    }
-    @media (min-width: 640px) {
-      .breakdown-grid { grid-template-columns: repeat(10, 1fr); }
     }
     .q-chip {
       border: 1px solid var(--border);
@@ -490,6 +498,12 @@
     tr.active-row td { background: #eef2ff; }
 
     .hidden { display: none !important; }
+    .status-note {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--primary);
+      font-weight: 600;
+    }
     .toast {
       position: fixed;
       bottom: 18px;
@@ -518,7 +532,7 @@
         <div class="app-logo">50Q</div>
         <div class="app-title">
           <h1>OMR Answer Sheet Checker</h1>
-          <p>Calibrated 4-Square Auto-Detect &bull; Auto Set Code (A–D) &bull; Offline Browser App</p>
+          <p>Calibrated 4-Square Auto-Detect &bull; Auto Set Code (A–D) &bull; PDF &amp; JPG Support</p>
         </div>
       </div>
       <div class="status-pills">
@@ -554,13 +568,14 @@
       <div id="keyEditorBody">
         <div class="row-flex" style="margin-bottom: 10px;">
           <label class="btn btn-primary grow" style="cursor:pointer;">
-            <span>&#8682; Upload Answer Key PDF</span>
-            <input id="keyPdfInput" type="file" accept=".pdf,.txt" class="hidden" />
+            <span>&#8682; Upload Answer Key (PDF / JPG)</span>
+            <input id="keyPdfInput" type="file" accept=".pdf,.jpg,.jpeg,.png,image/*,.txt" class="hidden" />
           </label>
           <button id="clearKeyBtn" class="btn" type="button">Clear</button>
         </div>
+        <div id="keyUploadStatus" class="status-note"></div>
 
-        <div class="row-flex" style="margin-bottom: 10px;">
+        <div class="row-flex" style="margin-top: 8px; margin-bottom: 10px;">
           <input id="quickPasteInput" type="text" placeholder="Quick paste 50 answers: e.g. 1-A, 2. B, 3) C... or ABCD..." />
           <button id="applyPasteBtn" class="btn btn-dark" style="width:100%;" type="button">Apply Paste</button>
         </div>
@@ -585,7 +600,7 @@
         <p>Supports multiple JPG/PNG photos or a multi-page scanned PDF. Auto-detects 4 black squares &amp; Set Code.</p>
         <input id="sheetFileInput" type="file" accept="image/*,.pdf" multiple class="hidden" />
       </div>
-      <div id="uploadStatus" style="margin-top:10px; font-size:13px; color:var(--primary); font-weight:600;"></div>
+      <div id="uploadStatus" class="status-note"></div>
     </section>
 
     <!-- Step 3: Visual Verification & Calibration -->
@@ -684,7 +699,7 @@
       </div>
 
       <div style="font-size:12.5px; color:var(--muted); margin-top:8px;">
-        <strong>Question Breakdown</strong> (tap any question to manually override faint marks):
+        <strong>Question Breakdown</strong> (top-to-bottom matching OMR sheet; tap any question to override):
       </div>
       <div id="breakdownGrid" class="breakdown-grid"></div>
     </section>
@@ -734,15 +749,15 @@
       const WARP_W = 1000;
       const WARP_H = 650;
       const OPTIONS = ['A', 'B', 'C', 'D'];
-      const STORAGE_KEY = 'omr_50q_state_v3';
+      const STORAGE_KEY = 'omr_50q_state_v4';
 
-      // Exact bubble coordinates measured from actual Govt. UGHS Mahalikpada OMR sheets
-      // inside the 4 solid black corner squares (warped to 1000x650)
+      // Exact bubble coordinates measured from Govt. UGHS Mahalikpada OMR sheets
+      // Inner sampling radius 7.5px avoids printed circle rims for higher mobile-scan accuracy
       const LAYOUT = {
         setCode: {
           y: 0.1030,
           xs: [0.3186, 0.3702, 0.4218, 0.4710],
-          r: 10
+          r: 8
         },
         colXs: [
           [0.0582, 0.1098, 0.1614, 0.2130], // Q1-15
@@ -755,7 +770,8 @@
           0.5695, 0.6046, 0.6415, 0.6766, 0.7117, // Block 2 (6-10)
           0.7837, 0.8197, 0.8548, 0.8908, 0.9258  // Block 3 (11-15)
         ],
-        bubbleR: 10
+        bubbleR: 7.5,
+        drawR: 11
       };
 
       const state = {
@@ -772,7 +788,7 @@
         currentIndex: 0,
         adjustCorners: false,
         showOverlay: true,
-        sensitivity: 20,
+        sensitivity: 22,
         nudgeX: 0,
         nudgeY: 0,
         draggingHandle: -1
@@ -787,6 +803,7 @@
         modeMultiBtn: document.getElementById('modeMultiBtn'),
         setTabsContainer: document.getElementById('setTabsContainer'),
         keyPdfInput: document.getElementById('keyPdfInput'),
+        keyUploadStatus: document.getElementById('keyUploadStatus'),
         clearKeyBtn: document.getElementById('clearKeyBtn'),
         quickPasteInput: document.getElementById('quickPasteInput'),
         applyPasteBtn: document.getElementById('applyPasteBtn'),
@@ -836,7 +853,7 @@
         els.toast.textContent = msg;
         els.toast.classList.add('show');
         clearTimeout(showToast._t);
-        showToast._t = setTimeout(() => els.toast.classList.remove('show'), 2600);
+        showToast._t = setTimeout(() => els.toast.classList.remove('show'), 2800);
       }
 
       function saveLocal() {
@@ -854,7 +871,9 @@
 
       function loadLocal() {
         try {
-          const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('omr_50q_state_v2');
+          const raw = localStorage.getItem(STORAGE_KEY)
+            || localStorage.getItem('omr_50q_state_v3')
+            || localStorage.getItem('omr_50q_state_v2');
           if (!raw) return;
           const saved = JSON.parse(raw);
           if (saved.mode) state.mode = saved.mode;
@@ -937,7 +956,8 @@
         const result = Array(50).fill('');
         let found = 0;
 
-        const pairRegex = /(?:^|[\s,;|\n])(?:Q\.?\s*)?(\d{1,2})\s*[-.):\s]\s*([A-Da-d])(?=$|[\s,;|\n.)])/g;
+        // Pattern 1: numbered pairs like "1-A", "1. B", "1) C", "Q1: D", "01 (A)"
+        const pairRegex = /(?:^|[\s,;|\n])(?:Q\.?\s*)?(\d{1,2})\s*[-.):\s(]*([A-Da-d])(?=$|[\s,;|\n.)\]])/g;
         let m;
         while ((m = pairRegex.exec(text)) !== null) {
           const q = parseInt(m[1], 10);
@@ -948,6 +968,7 @@
           }
         }
 
+        // Fallback Pattern 2: plain sequence of A-D letters
         if (found < 10) {
           const letters = text.toUpperCase().replace(/[^A-D]/g, '');
           if (letters.length >= 10) {
@@ -960,29 +981,146 @@
         return { result, found };
       }
 
+      // Extract answer key from an image (supports BOTH filled Master OMR Sheet AND photo of answer key list via OCR)
+      async function extractAnswerKeyFromImage(img, fileName) {
+        // 1. First try reading as a filled Master OMR Sheet (instant & 100% accurate if it's an OMR sheet)
+        const detection = autoDetectFourCorners(img, true);
+        if (detection.matchedAllFour) {
+          const tempSheet = { img, corners: detection.corners };
+          const imgData = warpSheetImage(tempSheet);
+          const detectedAnswers = Array(50).fill('');
+          let validCount = 0;
+          for (let q = 0; q < 50; q++) {
+            const col = Math.floor(q / 15);
+            const row = q % 15;
+            const cy = LAYOUT.rowYs[row] * WARP_H + state.nudgeY;
+            const scores = LAYOUT.colXs[col].map(rx =>
+              measureBubbleDarkness(imgData, rx * WARP_W + state.nudgeX, cy, LAYOUT.bubbleR)
+            );
+            const ans = pickChoice(scores, state.sensitivity);
+            if (OPTIONS.includes(ans)) {
+              detectedAnswers[q] = ans;
+              validCount++;
+            }
+          }
+          if (validCount >= 10) {
+            // Also detect Set Code if in Multi-Set mode
+            const setScores = LAYOUT.setCode.xs.map(rx =>
+              measureBubbleDarkness(imgData, rx * WARP_W + state.nudgeX, LAYOUT.setCode.y * WARP_H + state.nudgeY, LAYOUT.setCode.r)
+            );
+            const detSet = pickChoice(setScores, state.sensitivity);
+            if (state.mode === 'multi' && OPTIONS.includes(detSet)) {
+              state.activeSetTab = detSet;
+            }
+            const target = getCurrentKeyArray();
+            for (let i = 0; i < 50; i++) {
+              if (detectedAnswers[i]) target[i] = detectedAnswers[i];
+            }
+            saveLocal();
+            renderKeyUI();
+            regradeAllSheets();
+            els.keyUploadStatus.textContent = '';
+            showToast(`Loaded ${validCount}/50 answers from Master OMR Sheet${OPTIONS.includes(detSet) ? ' (Set ' + detSet + ')' : ''}`);
+            return;
+          }
+        }
+
+        // 2. Otherwise, run Tesseract.js OCR on the image (for JPEG/PNG photo of a printed answer key list)
+        if (!window.Tesseract) {
+          els.keyUploadStatus.textContent = '';
+          showToast('OCR engine still loading. Check internet connection or use Quick Paste.');
+          return;
+        }
+        els.keyUploadStatus.textContent = 'Reading answer key image (OCR)... 0%';
+        const ocrResult = await Tesseract.recognize(img, 'eng', {
+          logger: m => {
+            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+              els.keyUploadStatus.textContent = `Reading answer key image (OCR)... ${Math.round(m.progress * 100)}%`;
+            }
+          }
+        });
+        els.keyUploadStatus.textContent = '';
+        const text = (ocrResult && ocrResult.data && ocrResult.data.text) ? ocrResult.data.text : '';
+        const { result, found } = parseAnswerKeyText(text);
+        if (found === 0) {
+          showToast('No answers detected in image. Ensure text is clear or upload a filled Master OMR sheet.');
+          return;
+        }
+        const target = getCurrentKeyArray();
+        for (let i = 0; i < 50; i++) {
+          if (result[i]) target[i] = result[i];
+        }
+        saveLocal();
+        renderKeyUI();
+        regradeAllSheets();
+        showToast(`Loaded ${found}/50 answers from ${fileName}`);
+      }
+
       async function handleKeyFileUpload(file) {
         if (!file) return;
+        const lowerName = file.name.toLowerCase();
         try {
-          let fullText = '';
-          if (file.name.toLowerCase().endsWith('.pdf')) {
+          els.keyUploadStatus.textContent = `Reading ${file.name}...`;
+
+          if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(lowerName)) {
+            const url = URL.createObjectURL(file);
+            try {
+              const img = await loadImageFromUrl(url);
+              await extractAnswerKeyFromImage(img, file.name);
+            } finally {
+              URL.revokeObjectURL(url);
+            }
+            return;
+          }
+
+          if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
             if (!window.pdfjsLib) {
+              els.keyUploadStatus.textContent = '';
               showToast('PDF library still loading. Please try again.');
               return;
             }
             const buf = await file.arrayBuffer();
             const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+            let fullText = '';
             for (let p = 1; p <= pdf.numPages; p++) {
               const page = await pdf.getPage(p);
               const content = await page.getTextContent();
               fullText += content.items.map(it => it.str).join(' ') + '\n';
             }
-          } else {
-            fullText = await file.text();
+
+            const { result, found } = parseAnswerKeyText(fullText);
+            if (found >= 10) {
+              const target = getCurrentKeyArray();
+              for (let i = 0; i < 50; i++) {
+                if (result[i]) target[i] = result[i];
+              }
+              saveLocal();
+              renderKeyUI();
+              regradeAllSheets();
+              els.keyUploadStatus.textContent = '';
+              showToast(`Loaded ${found}/50 answers from ${file.name}`);
+              return;
+            }
+
+            // Fallback: PDF is a scanned image — render Page 1 and run OMR/OCR extraction
+            els.keyUploadStatus.textContent = 'Scanned PDF detected — reading image...';
+            const page1 = await pdf.getPage(1);
+            const viewport = page1.getViewport({ scale: 2.0 });
+            const c = document.createElement('canvas');
+            c.width = viewport.width;
+            c.height = viewport.height;
+            await page1.render({ canvasContext: c.getContext('2d'), viewport }).promise;
+            const img = await loadImageFromUrl(c.toDataURL('image/jpeg', 0.92));
+            await extractAnswerKeyFromImage(img, file.name);
+            return;
           }
 
+          // Plain text file
+          const fullText = await file.text();
           const { result, found } = parseAnswerKeyText(fullText);
+          els.keyUploadStatus.textContent = '';
           if (found === 0) {
-            showToast('No answers detected in PDF. Try Quick Paste or manual buttons.');
+            showToast('No answers detected in file.');
             return;
           }
           const target = getCurrentKeyArray();
@@ -995,15 +1133,16 @@
           showToast(`Loaded ${found}/50 answers from ${file.name}`);
         } catch (err) {
           console.error(err);
-          showToast('Could not read file. Ensure it is a text-based PDF.');
+          els.keyUploadStatus.textContent = '';
+          showToast('Could not read file. Try a clearer image or Quick Paste.');
         }
       }
 
       // ============================================================
-      // UPGRADED 4-BLACK-SQUARE AUTO-DETECTOR (ADAPTIVE + PAIR MATCH)
+      // 4-BLACK-SQUARE AUTO-DETECTOR (ADAPTIVE + PAIR MATCH)
       // ============================================================
 
-      function autoDetectFourCorners(img) {
+      function autoDetectFourCorners(img, returnMeta = false) {
         const maxDim = 600;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const w = Math.round(img.width * scale);
@@ -1016,7 +1155,6 @@
         octx.drawImage(img, 0, 0, w, h);
         const data = octx.getImageData(0, 0, w, h).data;
 
-        // 1. Grayscale + Integral image for fast local adaptive thresholding (handles shadows)
         const gray = new Uint8Array(w * h);
         const integral = new Int32Array((w + 1) * (h + 1));
         for (let y = 0; y < h; y++) {
@@ -1033,7 +1171,6 @@
           }
         }
 
-        // 2. Local adaptive binary mask (pixel is dark if >= 28 darker than 41x41 neighborhood AND < 120)
         const bin = new Uint8Array(w * h);
         const halfWin = 20;
         const startY = Math.floor(h * 0.35);
@@ -1058,7 +1195,6 @@
           }
         }
 
-        // 3. Connected-component search for solid square fiducial markers across FULL lower 65%
         const visited = new Uint8Array(w * h);
         const cands = [];
         const minSize = Math.max(6, Math.round(w * 0.014));
@@ -1118,7 +1254,6 @@
           }
         }
 
-        // 4. Pair top & bottom squares on left side (x < 0.45) and right side (x > 0.55)
         function pickTopBottomPair(group) {
           if (group.length < 2) return null;
           const topC = group.sort((a, b) => b.score - a.score).slice(0, 10);
@@ -1146,21 +1281,22 @@
         const rightPair = pickTopBottomPair(cands.filter(c => c.x > 0.55));
 
         const defaults = [
-          { x: 0.12, y: 0.57 }, // TL
-          { x: 0.88, y: 0.57 }, // TR
-          { x: 0.88, y: 0.96 }, // BR
-          { x: 0.12, y: 0.96 }  // BL
+          { x: 0.12, y: 0.57 },
+          { x: 0.88, y: 0.57 },
+          { x: 0.88, y: 0.96 },
+          { x: 0.12, y: 0.96 }
         ];
 
-        return [
+        const corners = [
           leftPair ? { x: leftPair[0].x, y: leftPair[0].y } : defaults[0],
           rightPair ? { x: rightPair[0].x, y: rightPair[0].y } : defaults[1],
           rightPair ? { x: rightPair[1].x, y: rightPair[1].y } : defaults[2],
           leftPair ? { x: leftPair[1].x, y: leftPair[1].y } : defaults[3]
         ];
+
+        return returnMeta ? { corners, matchedAllFour: Boolean(leftPair && rightPair) } : corners;
       }
 
-      // Compute 3x3 Homography matrix mapping dst -> src
       function computeHomography(srcPts, dstPts) {
         const A = [];
         const b = [];
@@ -1283,7 +1419,7 @@
       function pickChoice(scores, sensitivityPct) {
         const sorted = [...scores].sort((a, b) => a - b);
         const baseline = (sorted[0] + sorted[1]) / 2;
-        const thresholdDelta = Math.max(14, sensitivityPct * 1.40);
+        const thresholdDelta = Math.max(16, sensitivityPct * 1.45);
 
         const marked = [];
         for (let i = 0; i < 4; i++) {
@@ -1303,14 +1439,12 @@
         const nx = state.nudgeX;
         const ny = state.nudgeY;
 
-        // 1. Read Question Set Code (A, B, C, D)
         const setScores = LAYOUT.setCode.xs.map(rx =>
           measureBubbleDarkness(imgData, rx * WARP_W + nx, LAYOUT.setCode.y * WARP_H + ny, LAYOUT.setCode.r)
         );
         const detectedSet = pickChoice(setScores, state.sensitivity);
         sheet.detectedSet = OPTIONS.includes(detectedSet) ? detectedSet : '';
 
-        // 2. Read all 50 questions
         const detectedAnswers = Array(50).fill('');
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / 15);
@@ -1434,14 +1568,13 @@
             const nx = state.nudgeX;
             const ny = state.nudgeY;
 
-            // Set Code overlay
             const activeSet = sheet.setOverride === 'AUTO' ? sheet.detectedSet : sheet.setOverride;
             LAYOUT.setCode.xs.forEach((rx, idx) => {
               const cx = rx * WARP_W + nx;
               const cy = LAYOUT.setCode.y * WARP_H + ny;
               const opt = OPTIONS[idx];
               ctx.beginPath();
-              ctx.arc(cx, cy, LAYOUT.setCode.r + 2, 0, Math.PI * 2);
+              ctx.arc(cx, cy, LAYOUT.drawR + 1, 0, Math.PI * 2);
               if (opt === activeSet) {
                 ctx.fillStyle = 'rgba(147, 51, 234, 0.35)';
                 ctx.fill();
@@ -1455,7 +1588,6 @@
               }
             });
 
-            // 50 Questions overlay
             const keyArr = state.mode === 'single'
               ? state.keys.SINGLE
               : (state.keys[sheet.effectiveSet] || state.keys.A);
@@ -1472,7 +1604,7 @@
                 const opt = OPTIONS[oIdx];
 
                 ctx.beginPath();
-                ctx.arc(cx, cy, LAYOUT.bubbleR + 1, 0, Math.PI * 2);
+                ctx.arc(cx, cy, LAYOUT.drawR, 0, Math.PI * 2);
 
                 if (ans === 'DOUBLE') {
                   ctx.strokeStyle = '#f59e0b';
