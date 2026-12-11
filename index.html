@@ -658,6 +658,7 @@
             <input id="keyPdfInput" type="file" accept=".pdf,.jpg,.jpeg,.png,image/*,.txt" class="hidden" />
           </label>
           <button id="clearKeyBtn" class="btn" type="button">Clear</button>
+          <button id="clearAllKeysBtn" class="btn btn-danger hidden" type="button">Clear All Sets</button>
         </div>
         <div id="keyUploadStatus" class="status-note"></div>
 
@@ -701,6 +702,8 @@
           <span id="sheetCounter" style="font-size:13px; font-weight:700;">Sheet 1 / 1</span>
           <button id="nextSheetBtn" class="btn btn-sm" type="button">Next &rarr;</button>
           <button id="exportSinglePdfBtn" class="btn btn-sm btn-pdf" type="button">&#128196; This Sheet PDF</button>
+          <button id="deleteSheetBtn" class="btn btn-sm btn-danger" type="button" title="Remove this uploaded OMR sheet">&#128465; Clear Sheet</button>
+          <button id="reuploadSheetBtn" class="btn btn-sm" type="button" title="Clear this sheet and upload a new photo">&#8635; Clear &amp; Re-upload</button>
         </div>
       </div>
 
@@ -930,6 +933,7 @@
         keyPdfInput: document.getElementById('keyPdfInput'),
         keyUploadStatus: document.getElementById('keyUploadStatus'),
         clearKeyBtn: document.getElementById('clearKeyBtn'),
+        clearAllKeysBtn: document.getElementById('clearAllKeysBtn'),
         quickPasteInput: document.getElementById('quickPasteInput'),
         applyPasteBtn: document.getElementById('applyPasteBtn'),
         keyGrid: document.getElementById('keyGrid'),
@@ -942,6 +946,8 @@
         prevSheetBtn: document.getElementById('prevSheetBtn'),
         nextSheetBtn: document.getElementById('nextSheetBtn'),
         exportSinglePdfBtn: document.getElementById('exportSinglePdfBtn'),
+        deleteSheetBtn: document.getElementById('deleteSheetBtn'),
+        reuploadSheetBtn: document.getElementById('reuploadSheetBtn'),
         sheetCounter: document.getElementById('sheetCounter'),
         studentNameInput: document.getElementById('studentNameInput'),
         studentRollInput: document.getElementById('studentRollInput'),
@@ -1048,6 +1054,7 @@
         els.modeSingleBtn.classList.toggle('active', state.mode === 'single');
         els.modeMultiBtn.classList.toggle('active', state.mode === 'multi');
         els.setTabsContainer.classList.toggle('hidden', state.mode === 'single');
+        els.clearAllKeysBtn.classList.toggle('hidden', state.mode === 'single');
 
         document.querySelectorAll('.set-tab').forEach(btn => {
           const s = btn.dataset.set;
@@ -2058,7 +2065,9 @@
 
         els.statSet.textContent = state.mode === 'single'
           ? (sheet.detectedSet ? `Single (${sheet.detectedSet})` : 'Single')
-          : (sheet.effectiveSet + (sheet.setOverride === 'AUTO' ? ' (Auto)' : ''));
+          : (sheet.setOverride === 'AUTO'
+              ? (sheet.detectedSet ? `${sheet.detectedSet} (Auto)` : 'Unmarked → A')
+              : `${sheet.effectiveSet} (Manual)`);
         els.statScore.textContent = `${sheet.score} / 50`;
         els.statAnswered.textContent = sheet.answered;
         els.statCorrect.textContent = sheet.correct;
@@ -2690,6 +2699,14 @@
         showToast('Answer key cleared');
       });
 
+      els.clearAllKeysBtn.addEventListener('click', () => {
+        ['A', 'B', 'C', 'D'].forEach(k => state.keys[k].fill(''));
+        saveLocal();
+        renderKeyUI();
+        regradeAllSheets();
+        showToast('Cleared all 4 answer key sets (A–D)');
+      });
+
       els.applyPasteBtn.addEventListener('click', () => {
         const text = els.quickPasteInput.value.trim();
         if (!text) return;
@@ -2719,12 +2736,35 @@
         handleSheetFiles(e.dataTransfer.files);
       });
 
+      function removeCurrentSheet() {
+        if (!state.sheets.length) return;
+        state.sheets.splice(state.currentIndex, 1);
+        if (state.currentIndex >= state.sheets.length) {
+          state.currentIndex = Math.max(0, state.sheets.length - 1);
+        }
+        renderCurrentSheet();
+        renderResultsTable();
+      }
+
       els.clearSheetsBtn.addEventListener('click', () => {
         state.sheets = [];
         state.currentIndex = 0;
+        els.sheetFileInput.value = '';
         renderCurrentSheet();
         renderResultsTable();
-        showToast('All sheets cleared');
+        showToast('All uploaded sheets cleared — ready to re-upload');
+      });
+
+      els.deleteSheetBtn.addEventListener('click', () => {
+        removeCurrentSheet();
+        els.sheetFileInput.value = '';
+        showToast('Uploaded sheet removed');
+      });
+
+      els.reuploadSheetBtn.addEventListener('click', () => {
+        removeCurrentSheet();
+        els.sheetFileInput.value = '';
+        els.sheetFileInput.click();
       });
 
       els.prevSheetBtn.addEventListener('click', () => {
