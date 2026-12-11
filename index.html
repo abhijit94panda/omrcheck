@@ -1097,7 +1097,119 @@
         els.keyGrid.appendChild(frag);
       }
 
+      // Reconstruct PDF page text row-by-row (sorted by Y desc, X asc) so multi-column tables stay aligned
+      function extractOrderedPdfPageText(content) {
+        const items = (content && content.items ? content.items : [])
+          .filter(it => it && typeof it.str === 'string' && it.str.trim() !== '');
+        if (!items.length) return '';
+
+        const rows = [];
+        items.forEach(it => {
+          const x = it.transform ? it.transform[4] : 0;
+          const y = it.transform ? it.transform[5] : 0;
+          let row = rows.find(r => Math.abs(r.y - y) <= 4.5);
+          if (!row) {
+            row = { y, parts: [] };
+            rows.push(row);
+          }
+          row.parts.push({ x, str: it.str.trim() });
+        });
+
+        rows.sort((a, b) => b.y - a.y);
+        return rows.map(r => {
+          r.parts.sort((a, b) => a.x - b.x);
+          return r.parts.map(p => p.str).join(' ');
+        }).join('\n');
+      }
+
+      // Parse single-set OR 4-set (A, B, C, D) answer keys from PDF/OCR/pasted text
       function parseAnswerKeyText(text) {
+        const normalized = String(text || '').replace(/\r\n?/g, '\n');
+
+        // 1. Check for 4-Set tabular rows: e.g. "1 D C C C" or "1 | D | C | C | C"
+        const multiSets = {
+          A: Array(50).fill(''),
+          B: Array(50).fill(''),
+          C: Array(50).fill(''),
+          D: Array(50).fill('')
+        };
+        let multiRowMatches = 0;
+        const row4Regex = /(?:^|[\s,;|(\n])(?:Q\.?\s*)?(\d{1,2})\s*[-.):|\s]+\s*([A-Da-d])\s*[,;|\s]+\s*([A-Da-d])\s*[,;|\s]+\s*([A-Da-d])\s*[,;|\s]+\s*([A-Da-d])(?=$|[\s,;|\n.)\]])/g;
+        let m4;
+        while ((m4 = row4Regex.exec(normalized)) !== null) {
+          const q = parseInt(m4[1], 10);
+          if (q >= 1 && q <= 50) {
+            if (!multiSets.A[q - 1]) multiRowMatches++;
+            multiSets.A[q - 1] = m4[2].toUpperCase();
+            multiSets.B[q - 1] = m4[3].toUpperCase();
+            multiSets.C[q - 1] = m4[4].toUpperCase();
+            multiSets.D[q - 1] = m4[5].toUpperCase();
+          }
+        }
+        if (multiRowMatches >= 10) {
+          return {
+            isMultiSet: true,
+            sets: multiSets,
+            counts: {
+              A: countFilled(multiSets.A),
+              B: countFilled(multiSets.B),
+              C: countFilled(multiSets.C),
+              D: countFilled(multiSets.D)
+            },
+            found: multiRowMatches
+          };
+        }
+
+        // 2. Check for separate labeled sections: "Set A ... Set B ... Set C ... Set D ..."
+        const sectionRegex = /\bSET\s*[-:]?\s*([A-D])\b/gi;
+        const secHeaders = [];
+        let sm;
+        while ((sm = sectionRegex.exec(normalized)) !== null) {
+          secHeaders.push({ set: sm[1].toUpperCase(), index: sm.index, end: sm.index + sm[0].length });
+        }
+        const uniqueHeaderSets = new Set(secHeaders.map(h => h.set));
+        if (uniqueHeaderSets.size >= 2) {
+          const secSets = {
+            A: Array(50).fill(''),
+            B: Array(50).fill(''),
+            C: Array(50).fill(''),
+            D: Array(50).fill('')
+          };
+          let populatedSets = 0;
+          for (let i = 0; i < secHeaders.length; i++) {
+            const h = secHeaders[i];
+            const chunk = normalized.slice(h.end, i + 1 < secHeaders.length ? secHeaders[i + 1].index : normalized.length);
+            const singleChunk = parseSingleSetKeyText(chunk);
+            if (singleChunk.found >= 10) {
+              for (let q = 0; q < 50; q++) {
+                if (singleChunk.result[q]) secSets[h.set][q] = singleChunk.result[q];
+              }
+            }
+          }
+          ['A', 'B', 'C', 'D'].forEach(k => {
+            if (countFilled(secSets[k]) >= 10) populatedSets++;
+          });
+          if (populatedSets >= 2) {
+            return {
+              isMultiSet: true,
+              sets: secSets,
+              counts: {
+                A: countFilled(secSets.A),
+                B: countFilled(secSets.B),
+                C: countFilled(secSets.C),
+                D: countFilled(secSets.D)
+              },
+              found: Math.max(countFilled(secSets.A), countFilled(secSets.B), countFilled(secSets.C), countFilled(secSets.D))
+            };
+          }
+        }
+
+        // 3. Fallback: single-set answer key
+        const single = parseSingleSetKeyText(normalized);
+        return { isMultiSet: false, result: single.result, found: single.found };
+      }
+
+      function parseSingleSetKeyText(text) {
         const result = Array(50).fill('');
         let found = 0;
 
@@ -1122,6 +1234,35 @@
           }
         }
         return { result, found };
+      }
+
+      function applyParsedAnswerKey(parsed, sourceLabel) {
+        if (!parsed || parsed.found === 0) return false;
+        if (parsed.isMultiSet) {
+          state.mode = 'multi';
+          ['A', 'B', 'C', 'D'].forEach(setCode => {
+            for (let i = 0; i < 50; i++) {
+              if (parsed.sets[setCode][i]) {
+                state.keys[setCode][i] = parsed.sets[setCode][i];
+              }
+            }
+          });
+          saveLocal();
+          renderKeyUI();
+          regradeAllSheets();
+          const c = parsed.counts;
+          showToast(`Loaded all 4 sets! A:${c.A}/50, B:${c.B}/50, C:${c.C}/50, D:${c.D}/50`);
+          return true;
+        }
+        const target = getCurrentKeyArray();
+        for (let i = 0; i < 50; i++) {
+          if (parsed.result[i]) target[i] = parsed.result[i];
+        }
+        saveLocal();
+        renderKeyUI();
+        regradeAllSheets();
+        showToast(`Loaded ${parsed.found}/50 answers${sourceLabel ? ' from ' + sourceLabel : ''}`);
+        return true;
       }
 
       async function extractAnswerKeyFromImage(img, fileName) {
@@ -1180,19 +1321,10 @@
         });
         els.keyUploadStatus.textContent = '';
         const text = (ocrResult && ocrResult.data && ocrResult.data.text) ? ocrResult.data.text : '';
-        const { result, found } = parseAnswerKeyText(text);
-        if (found === 0) {
+        const parsed = parseAnswerKeyText(text);
+        if (!applyParsedAnswerKey(parsed, fileName)) {
           showToast('No answers detected in image. Ensure text is clear or upload a filled Master OMR sheet.');
-          return;
         }
-        const target = getCurrentKeyArray();
-        for (let i = 0; i < 50; i++) {
-          if (result[i]) target[i] = result[i];
-        }
-        saveLocal();
-        renderKeyUI();
-        regradeAllSheets();
-        showToast(`Loaded ${found}/50 answers from ${fileName}`);
       }
 
       async function handleKeyFileUpload(file) {
@@ -1224,20 +1356,13 @@
             for (let p = 1; p <= pdf.numPages; p++) {
               const page = await pdf.getPage(p);
               const content = await page.getTextContent();
-              fullText += content.items.map(it => it.str).join(' ') + '\n';
+              fullText += extractOrderedPdfPageText(content) + '\n';
             }
 
-            const { result, found } = parseAnswerKeyText(fullText);
-            if (found >= 10) {
-              const target = getCurrentKeyArray();
-              for (let i = 0; i < 50; i++) {
-                if (result[i]) target[i] = result[i];
-              }
-              saveLocal();
-              renderKeyUI();
-              regradeAllSheets();
+            const parsed = parseAnswerKeyText(fullText);
+            if (parsed.found >= 10) {
               els.keyUploadStatus.textContent = '';
-              showToast(`Loaded ${found}/50 answers from ${file.name}`);
+              applyParsedAnswerKey(parsed, file.name);
               return;
             }
 
@@ -1254,20 +1379,11 @@
           }
 
           const fullText = await file.text();
-          const { result, found } = parseAnswerKeyText(fullText);
+          const parsed = parseAnswerKeyText(fullText);
           els.keyUploadStatus.textContent = '';
-          if (found === 0) {
+          if (!applyParsedAnswerKey(parsed, file.name)) {
             showToast('No answers detected in file.');
-            return;
           }
-          const target = getCurrentKeyArray();
-          for (let i = 0; i < 50; i++) {
-            if (result[i]) target[i] = result[i];
-          }
-          saveLocal();
-          renderKeyUI();
-          regradeAllSheets();
-          showToast(`Loaded ${found}/50 answers from ${file.name}`);
         } catch (err) {
           console.error(err);
           els.keyUploadStatus.textContent = '';
@@ -2577,20 +2693,12 @@
       els.applyPasteBtn.addEventListener('click', () => {
         const text = els.quickPasteInput.value.trim();
         if (!text) return;
-        const { result, found } = parseAnswerKeyText(text);
-        if (found === 0) {
-          showToast('Could not parse answers. Use format: 1-A, 2-B or ABCD...');
+        const parsed = parseAnswerKeyText(text);
+        if (!applyParsedAnswerKey(parsed, '')) {
+          showToast('Could not parse answers. Use format: 1-A, 2-B or 1 D C C C (4 sets)');
           return;
         }
-        const target = getCurrentKeyArray();
-        for (let i = 0; i < 50; i++) {
-          if (result[i]) target[i] = result[i];
-        }
         els.quickPasteInput.value = '';
-        saveLocal();
-        renderKeyUI();
-        regradeAllSheets();
-        showToast(`Applied ${found} answers`);
       });
 
       els.sheetDropzone.addEventListener('click', () => els.sheetFileInput.click());
