@@ -466,6 +466,10 @@
       gap: 5px;
       margin-top: 10px;
     }
+    .breakdown-grid.cols-5 {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-rows: repeat(10, auto);
+    }
     .q-chip {
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -1733,6 +1737,103 @@
         return returnMeta ? { corners, matchedAllFour: Boolean(leftPair && rightPair) } : corners;
       }
 
+      // Automatically snap onto the exact red outer border of the OSSTA Q01-Q50 response box
+      function snapOsstaRedBox(img, approxCorners) {
+        const maxDim = 640;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const octx = off.getContext('2d', { willReadFrequently: true });
+        octx.drawImage(img, 0, 0, w, h);
+        const data = octx.getImageData(0, 0, w, h).data;
+
+        // Search window: expand approxCorners by 12% margin (or lower 45% of sheet if none)
+        let sx0 = 0.02, sx1 = 0.98, sy0 = 0.52, sy1 = 0.99;
+        if (approxCorners && approxCorners.length === 4) {
+          const xs = approxCorners.map(p => p.x);
+          const ys = approxCorners.map(p => p.y);
+          const minX = Math.min(...xs), maxX = Math.max(...xs);
+          const minY = Math.min(...ys), maxY = Math.max(...ys);
+          const padX = (maxX - minX) * 0.12;
+          const padY = (maxY - minY) * 0.18;
+          sx0 = Math.max(0.01, minX - padX);
+          sx1 = Math.min(0.99, maxX + padX);
+          sy0 = Math.max(0.01, minY - padY);
+          sy1 = Math.min(0.99, maxY + padY);
+        }
+
+        const ix0 = Math.floor(sx0 * w), ix1 = Math.ceil(sx1 * w);
+        const iy0 = Math.floor(sy0 * h), iy1 = Math.ceil(sy1 * h);
+        const rw = ix1 - ix0, rh = iy1 - iy0;
+        if (rw < 40 || rh < 20) return approxCorners;
+
+        const rowCounts = new Int32Array(rh);
+        const colCounts = new Int32Array(rw);
+
+        for (let y = iy0; y < iy1; y++) {
+          for (let x = ix0; x < ix1; x++) {
+            const p = (y * w + x) * 4;
+            const r = data[p], g = data[p + 1], b = data[p + 2];
+            const redness = r - ((g + b) >> 1);
+            if (redness > 20 && r > 85) {
+              rowCounts[y - iy0]++;
+              colCounts[x - ix0]++;
+            }
+          }
+        }
+
+        let maxRow = 0, maxCol = 0;
+        for (let i = 0; i < rh; i++) if (rowCounts[i] > maxRow) maxRow = rowCounts[i];
+        for (let i = 0; i < rw; i++) if (colCounts[i] > maxCol) maxCol = colCounts[i];
+
+        if (maxRow < rw * 0.35 || maxCol < rh * 0.35) {
+          return approxCorners || [
+            { x: 0.08, y: 0.62 }, { x: 0.92, y: 0.62 },
+            { x: 0.92, y: 0.90 }, { x: 0.08, y: 0.90 }
+          ];
+        }
+
+        // Find bottom red border (strongest horizontal line near bottom)
+        let botY = iy1 - 1;
+        for (let i = rh - 1; i >= Math.floor(rh * 0.5); i--) {
+          if (rowCounts[i] >= maxRow * 0.55) { botY = iy0 + i; break; }
+        }
+        // Find top red border of Q01-Q50 box (first strong horizontal line above the bubbles)
+        // Note: OSSTA box aspect ratio is ~2.38, so height is roughly (rightX - leftX) / 2.38
+        let leftX = ix0, rightX = ix1 - 1;
+        for (let i = 0; i < Math.floor(rw * 0.35); i++) {
+          if (colCounts[i] >= maxCol * 0.45) { leftX = ix0 + i; break; }
+        }
+        for (let i = rw - 1; i >= Math.floor(rw * 0.65); i--) {
+          if (colCounts[i] >= maxCol * 0.45) { rightX = ix0 + i; break; }
+        }
+
+        const expectedH = (rightX - leftX) / 2.38;
+        let topY = Math.max(iy0, Math.round(botY - expectedH));
+        // Refine topY within ±14% of expectedH to lock onto the exact horizontal red border above A B C D
+        const searchTopStart = Math.max(iy0, Math.round(topY - expectedH * 0.14));
+        const searchTopEnd = Math.min(botY - 10, Math.round(topY + expectedH * 0.14));
+        let bestTopScore = -1;
+        for (let y = searchTopStart; y <= searchTopEnd; y++) {
+          const cnt = rowCounts[y - iy0];
+          if (cnt > bestTopScore) {
+            bestTopScore = cnt;
+            topY = y;
+          }
+        }
+
+        return [
+          { x: leftX / w, y: topY / h },
+          { x: rightX / w, y: topY / h },
+          { x: rightX / w, y: botY / h },
+          { x: leftX / w, y: botY / h }
+        ];
+      }
+
       function computeHomography(srcPts, dstPts) {
         const A = [];
         const b = [];
@@ -2348,6 +2449,7 @@
           });
           frag.appendChild(chip);
         }
+        els.breakdownGrid.classList.toggle('cols-5', state.templateId === 'ossta_5col');
         els.breakdownGrid.innerHTML = '';
         els.breakdownGrid.appendChild(frag);
 
@@ -2731,7 +2833,7 @@
         if (!s) return;
         s.img = await rotateImageDegrees(s.img, deg);
         s.corners = state.templateId === 'ossta_5col'
-          ? [{ x: 0.08, y: 0.62 }, { x: 0.92, y: 0.62 }, { x: 0.92, y: 0.90 }, { x: 0.08, y: 0.90 }]
+          ? snapOsstaRedBox(s.img, null)
           : autoDetectFourCorners(s.img);
         evaluateSheet(s);
         renderCurrentSheet();
@@ -2867,7 +2969,7 @@
 
       function addSheetFromImage(img, name) {
         const corners = state.templateId === 'ossta_5col'
-          ? [{ x: 0.08, y: 0.62 }, { x: 0.92, y: 0.62 }, { x: 0.92, y: 0.90 }, { x: 0.08, y: 0.90 }]
+          ? snapOsstaRedBox(img, null)
           : autoDetectFourCorners(img);
         const sheet = {
           id: Date.now() + Math.random(),
@@ -3099,7 +3201,7 @@
       els.autoDetectBtn.addEventListener('click', () => {
         const s = state.sheets[state.currentIndex];
         if (!s) return;
-        s.corners = autoDetectFourCorners(s.img);
+        s.corners = state.templateId === 'ossta_5col' ? snapOsstaRedBox(s.img, s.corners) : autoDetectFourCorners(s.img);
         evaluateSheet(s);
         renderCurrentSheet();
         renderResultsTable();
@@ -3188,8 +3290,11 @@
 
       els.templateSelect.addEventListener('change', e => {
         state.templateId = e.target.value;
+        state.nudgeX = 0;
+        state.nudgeY = 0;
+        saveLocal();
         if (state.templateId === 'ossta_5col') {
-          showToast('OSSTA 5-Col mode: Turn "Adjust 4 Squares: ON" to frame the red Q01–Q50 box');
+          showToast('OSSTA 5-Col mode: Auto-snaps to red Q01–Q50 box');
         } else {
           showToast('Govt. UGHS 4-Col mode (Auto 4-Square detection)');
         }
@@ -3345,7 +3450,7 @@
 
         const sheetNum = state.sheets.length + 1;
         const corners = state.templateId === 'ossta_5col'
-          ? guideCorners
+          ? snapOsstaRedBox(img, guideCorners)
           : (autoDetectFourCorners(img, true).matchedAllFour ? autoDetectFourCorners(img) : guideCorners);
 
         const sheet = {
