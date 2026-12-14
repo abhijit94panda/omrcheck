@@ -1008,10 +1008,12 @@
       const OPTIONS = ['A', 'B', 'C', 'D'];
       const STORAGE_KEY = 'omr_50q_state_v5';
 
-      // Multi-template OMR layouts (Govt. UGHS 4-Col + OSSTA Red 5-Col)
+      // Multi-template OMR layouts with per-template aspect ratio (warpW x warpH)
       const TEMPLATES = {
         ughs_4col: {
           name: 'Govt. UGHS (4-Col)',
+          warpW: 1000,
+          warpH: 650,
           rowsPerCol: 15,
           hasSetCode: true,
           setCode: {
@@ -1019,7 +1021,6 @@
             xs: [0.3186, 0.3702, 0.4218, 0.4710],
             r: 8
           },
-          // Calibrated from both direct phone photos and flat mobile-scanner PDFs
           colXs: [
             [0.0582, 0.1098, 0.1620, 0.2136], // Q1-15
             [0.3168, 0.3684, 0.4200, 0.4722], // Q16-30
@@ -1036,23 +1037,25 @@
         },
         ossta_5col: {
           name: 'OSSTA Red OMR (5-Col)',
+          warpW: 1000,
+          warpH: 420,
           rowsPerCol: 10,
           hasSetCode: false,
           setCode: null,
-          // 5 columns x 10 rows inside the outer border of the Q01-Q50 response box
+          // Exact measured coordinates from OSSTA Red Q01-Q50 box (aspect 1000:420)
           colXs: [
-            [0.072, 0.106, 0.140, 0.174], // Q1-10
-            [0.270, 0.304, 0.338, 0.372], // Q11-20
-            [0.468, 0.502, 0.536, 0.570], // Q21-30
-            [0.666, 0.700, 0.734, 0.768], // Q31-40
-            [0.864, 0.898, 0.932, 0.966]  // Q41-50
+            [0.0698, 0.1034, 0.1369, 0.1701], // Q01-10
+            [0.2670, 0.3009, 0.3353, 0.3678], // Q11-20
+            [0.4723, 0.5063, 0.5396, 0.5739], // Q21-30
+            [0.6684, 0.7019, 0.7349, 0.7692], // Q31-40
+            [0.8683, 0.9070, 0.9413, 0.9755]  // Q41-50
           ],
           rowYs: [
-            0.135, 0.223, 0.311, 0.399, 0.487,
-            0.575, 0.663, 0.751, 0.839, 0.927
+            0.1416, 0.2247, 0.3145, 0.4090, 0.4964,
+            0.5861, 0.6777, 0.7657, 0.8590, 0.9482
           ],
           bubbleR: 7.5,
-          drawR: 11.0
+          drawR: 10.5
         }
       };
 
@@ -1449,7 +1452,7 @@
         const detection = autoDetectFourCorners(img, true);
         if (detection.matchedAllFour) {
           const tempSheet = { img, corners: detection.corners };
-          const imgData = warpSheetImage(tempSheet);
+          const imgData = warpSheetImage(tempSheet, TEMPLATES.ughs_4col);
           const detectedAnswers = Array(50).fill('');
           let validCount = 0;
           for (let q = 0; q < 50; q++) {
@@ -1770,7 +1773,13 @@
         return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
       }
 
-      function warpSheetImage(sheet) {
+      function warpSheetImage(sheet, forceTpl) {
+        const tpl = forceTpl || getActiveTemplate();
+        const ww = tpl.warpW;
+        const wh = tpl.warpH;
+        warpCanvas.width = ww;
+        warpCanvas.height = wh;
+
         const img = sheet.img;
         const srcCanvas = document.createElement('canvas');
         srcCanvas.width = img.width;
@@ -1782,26 +1791,26 @@
         const srcPts = sheet.corners.map(p => ({ x: p.x * img.width, y: p.y * img.height }));
         const dstPts = [
           { x: 0, y: 0 },
-          { x: WARP_W, y: 0 },
-          { x: WARP_W, y: WARP_H },
-          { x: 0, y: WARP_H }
+          { x: ww, y: 0 },
+          { x: ww, y: wh },
+          { x: 0, y: wh }
         ];
 
         const H = computeHomography(srcPts, dstPts);
-        const outImg = warpCtx.createImageData(WARP_W, WARP_H);
+        const outImg = warpCtx.createImageData(ww, wh);
         const out = outImg.data;
         const sw = img.width;
         const sh = img.height;
 
-        for (let y = 0; y < WARP_H; y++) {
-          for (let x = 0; x < WARP_W; x++) {
+        for (let y = 0; y < wh; y++) {
+          for (let x = 0; x < ww; x++) {
             const denom = H[6] * x + H[7] * y + H[8];
             const sx = (H[0] * x + H[1] * y + H[2]) / denom;
             const sy = (H[3] * x + H[4] * y + H[5]) / denom;
 
             const ix = sx | 0;
             const iy = sy | 0;
-            const oIdx = (y * WARP_W + x) * 4;
+            const oIdx = (y * ww + x) * 4;
 
             if (ix >= 0 && ix < sw - 1 && iy >= 0 && iy < sh - 1) {
               const sIdx = (iy * sw + ix) * 4;
@@ -1876,7 +1885,7 @@
         const tpl = getActiveTemplate();
         if (tpl.hasSetCode && tpl.setCode) {
           const setScores = tpl.setCode.xs.map(rx =>
-            measureBubbleDarkness(imgData, rx * WARP_W + nx, tpl.setCode.y * WARP_H + ny, tpl.setCode.r)
+            measureBubbleDarkness(imgData, rx * tpl.warpW + nx, tpl.setCode.y * tpl.warpH + ny, tpl.setCode.r)
           );
           const detectedSet = pickChoice(setScores, state.sensitivity);
           sheet.detectedSet = OPTIONS.includes(detectedSet) ? detectedSet : '';
@@ -1888,9 +1897,9 @@
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / tpl.rowsPerCol);
           const row = q % tpl.rowsPerCol;
-          const cy = tpl.rowYs[row] * WARP_H + ny;
+          const cy = tpl.rowYs[row] * tpl.warpH + ny;
           const scores = tpl.colXs[col].map(rx =>
-            measureBubbleDarkness(imgData, rx * WARP_W + nx, cy, tpl.bubbleR)
+            measureBubbleDarkness(imgData, rx * tpl.warpW + nx, cy, tpl.bubbleR)
           );
           detectedAnswers[q] = pickChoice(scores, state.sensitivity);
         }
@@ -2002,8 +2011,8 @@
         if (tpl.hasSetCode && tpl.setCode) {
           const activeSet = sheet.setOverride === 'AUTO' ? sheet.detectedSet : sheet.setOverride;
           tpl.setCode.xs.forEach((rx, idx) => {
-            const cx = rx * WARP_W + nx;
-            const cy = tpl.setCode.y * WARP_H + ny;
+            const cx = rx * tpl.warpW + nx;
+            const cy = tpl.setCode.y * tpl.warpH + ny;
             const opt = OPTIONS[idx];
             targetCtx.beginPath();
             targetCtx.arc(cx, cy, tpl.drawR + 1, 0, Math.PI * 2);
@@ -2027,12 +2036,12 @@
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / tpl.rowsPerCol);
           const row = q % tpl.rowsPerCol;
-          const cy = tpl.rowYs[row] * WARP_H + ny;
+          const cy = tpl.rowYs[row] * tpl.warpH + ny;
           const ans = sheet.finalAnswers[q];
           const key = keyArr[q];
 
           tpl.colXs[col].forEach((rx, oIdx) => {
-            const cx = rx * WARP_W + nx;
+            const cx = rx * tpl.warpW + nx;
             const opt = OPTIONS[oIdx];
 
             if (ans === 'DOUBLE') {
@@ -2180,13 +2189,14 @@
           els.canvasHint.innerHTML =
             'Drag any handle — a <strong>zoomed magnifier</strong> appears above your finger for pinpoint alignment.';
         } else {
-          els.canvas.width = WARP_W;
-          els.canvas.height = WARP_H;
+          const tpl = getActiveTemplate();
+          els.canvas.width = tpl.warpW;
+          els.canvas.height = tpl.warpH;
 
           if (sheet.warpedDataUrl) {
             const wImg = new Image();
             wImg.onload = () => {
-              ctx.drawImage(wImg, 0, 0, WARP_W, WARP_H);
+              ctx.drawImage(wImg, 0, 0, tpl.warpW, tpl.warpH);
               if (state.showOverlay) {
                 drawAnnotatedOverlayOnContext(ctx, sheet);
               }
@@ -2386,15 +2396,16 @@
 
       async function buildAnnotatedSheetDataUrl(sheet) {
         const off = document.createElement('canvas');
-        off.width = WARP_W;
-        off.height = WARP_H;
+        const tpl = getActiveTemplate();
+        off.width = tpl.warpW;
+        off.height = tpl.warpH;
         const octx = off.getContext('2d');
         octx.fillStyle = '#ffffff';
-        octx.fillRect(0, 0, WARP_W, WARP_H);
+        octx.fillRect(0, 0, tpl.warpW, tpl.warpH);
 
         if (sheet.warpedDataUrl) {
           const img = await loadImageFromUrl(sheet.warpedDataUrl);
-          octx.drawImage(img, 0, 0, WARP_W, WARP_H);
+          octx.drawImage(img, 0, 0, tpl.warpW, tpl.warpH);
         }
         drawAnnotatedOverlayOnContext(octx, sheet);
         return off.toDataURL('image/jpeg', 0.92);
@@ -2536,7 +2547,8 @@
           const imgY = 49;
           const imgW = 176;
           const imgX = (pageW - imgW) / 2;
-          const imgH = imgW * (WARP_H / WARP_W); // 114.4mm -> ends at 163.4mm
+          const pdfTpl = getActiveTemplate();
+          const imgH = Math.min(115, imgW * (pdfTpl.warpH / pdfTpl.warpW)); // 114.4mm -> ends at 163.4mm
           const annotatedUrl = await buildAnnotatedSheetDataUrl(s);
           doc.addImage(annotatedUrl, 'JPEG', imgX, imgY, imgW, imgH);
           doc.setDrawColor(100, 116, 139);
@@ -3202,7 +3214,7 @@
 
         const tpl = getActiveTemplate();
         // Match the 1000:650 aspect ratio of the warped OMR area
-        const targetAspect = WARP_W / WARP_H;
+        const targetAspect = tpl.warpW / tpl.warpH;
         let boxW = c.width * 0.90;
         let boxH = boxW / targetAspect;
         if (boxH > c.height * 0.72) {
