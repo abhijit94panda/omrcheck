@@ -965,6 +965,9 @@
         <div class="grow">
           <input id="schoolTitleInput" type="text" value="Govt. UGHS, Mahalikpada — OMR Evaluation Report" placeholder="School / Exam Title for PDF Header" />
         </div>
+        <div style="width: 220px; flex-shrink: 0;">
+          <input id="subjectNameInput" type="text" placeholder="Subject Name (e.g. Mathematics)" />
+        </div>
       </div>
 
       <div class="table-wrap">
@@ -1176,6 +1179,7 @@
         studentNameInput: document.getElementById('studentNameInput'),
         studentRollInput: document.getElementById('studentRollInput'),
         schoolTitleInput: document.getElementById('schoolTitleInput'),
+        subjectNameInput: document.getElementById('subjectNameInput'),
         adjustCornersBtn: document.getElementById('adjustCornersBtn'),
         autoDetectBtn: document.getElementById('autoDetectBtn'),
         rotateLeftBtn: document.getElementById('rotateLeftBtn'),
@@ -1249,7 +1253,8 @@
             nudgeX: state.nudgeX,
             nudgeY: state.nudgeY,
             blockNudge: state.blockNudge,
-            schoolTitle: els.schoolTitleInput.value
+            schoolTitle: els.schoolTitleInput.value,
+            subjectName: els.subjectNameInput.value
           }));
         } catch (e) {}
       }
@@ -1281,6 +1286,7 @@
             }));
           }
           if (saved.schoolTitle) els.schoolTitleInput.value = saved.schoolTitle;
+          if (typeof saved.subjectName === 'string') els.subjectNameInput.value = saved.subjectName;
         } catch (e) {}
       }
 
@@ -2613,6 +2619,7 @@
         const margin = 11;
         const contentW = pageW - margin * 2; // 188mm
         const schoolHeader = (els.schoolTitleInput.value || 'OMR Evaluation Report').trim();
+        const subjectName = (els.subjectNameInput.value || '').trim();
         const todayStr = new Date().toLocaleDateString('en-IN');
 
         for (let idx = 0; idx < sheetList.length; idx++) {
@@ -2628,9 +2635,10 @@
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(11.5);
           doc.text(schoolHeader, margin + 4, 14.8);
-          doc.setFont('helvetica', 'normal');
+          doc.setFont('helvetica', 'bold');
           doc.setFontSize(8.5);
-          doc.text(`Date: ${todayStr}`, pageW - margin - 4, 14.8, { align: 'right' });
+          const rightHeader = subjectName ? `Subject: ${subjectName}  |  Date: ${todayStr}` : `Date: ${todayStr}`;
+          doc.text(rightHeader, pageW - margin - 4, 14.8, { align: 'right' });
 
           // 2. Student Details Strip
           doc.setFillColor(248, 250, 252);
@@ -3249,6 +3257,7 @@
         }
       });
       els.schoolTitleInput.addEventListener('input', saveLocal);
+      els.subjectNameInput.addEventListener('input', saveLocal);
 
       document.querySelectorAll('.set-ov-btn').forEach(btn => {
         btn.addEventListener('click', () => {
