@@ -590,28 +590,97 @@
       margin-top: 14px;
     }
 
-    /* Floating Upload Button */
-    .fab-upload {
+    /* Floating Action Bar (Camera Scan + Upload) */
+    .fab-group {
       position: fixed;
-      right: 16px;
-      bottom: 20px;
+      right: 14px;
+      bottom: 18px;
       z-index: 9000;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .fab-btn {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 12px 18px;
+      gap: 6px;
+      padding: 11px 16px;
       border-radius: 999px;
       border: none;
-      background: var(--primary);
       color: #fff;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
-      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.42);
-      transition: transform 0.15s, background 0.15s;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.35);
+      transition: transform 0.15s, opacity 0.15s;
     }
-    .fab-upload:hover { background: var(--primary-hover); transform: translateY(-2px); }
-    .fab-upload:active { transform: scale(0.96); }
+    .fab-btn:active { transform: scale(0.96); }
+    .fab-scan { background: #16a34a; }
+    .fab-upload { background: var(--primary); }
+
+    /* Live Camera Overlay Modal */
+    .cam-modal {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 11000;
+      display: flex;
+      flex-direction: column;
+    }
+    .cam-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(15, 23, 42, 0.88);
+      color: #fff;
+      gap: 8px;
+      z-index: 2;
+    }
+    .cam-top-bar .cam-title { font-size: 13.5px; font-weight: 700; }
+    .cam-stage {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cam-stage video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .cam-stage canvas#camGuideCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .cam-bottom-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: rgba(15, 23, 42, 0.92);
+      color: #fff;
+      gap: 10px;
+      z-index: 2;
+    }
+    .cam-capture-btn {
+      flex: 1;
+      padding: 13px 18px;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      background: #16a34a;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .cam-capture-btn:active { transform: scale(0.97); }
 
     .toast {
       position: fixed;
@@ -706,10 +775,11 @@
 
       <div class="row-flex" style="margin-bottom: 10px;">
         <span style="font-size:12.5px; font-weight:700; color:var(--muted);">OMR Format:</span>
-        <select id="templateSelect" style="width:auto; flex:1; min-width:210px; padding:7px 10px; font-size:13px; font-weight:600;">
-          <option value="ughs_4col">Govt. UGHS (4-Col, 4 Black Squares — Auto)</option>
-          <option value="ossta_5col">OSSTA Red OMR (5-Col × 10 Rows — Manual Box)</option>
+        <select id="templateSelect" style="width:auto; flex:1; min-width:190px; padding:7px 10px; font-size:13px; font-weight:600;">
+          <option value="ughs_4col">Govt. UGHS (4-Col, 4 Black Squares)</option>
+          <option value="ossta_5col">OSSTA Red OMR (5-Col × 10 Rows)</option>
         </select>
+        <button id="openCamBtn" class="btn btn-success btn-sm" type="button">&#128247; Live Camera Scan</button>
       </div>
 
       <div id="sheetDropzone" class="dropzone">
@@ -900,8 +970,27 @@
     </div>
   </div>
 
-  <!-- Floating Upload Button -->
-  <button id="fabUploadBtn" class="fab-upload" type="button" title="Upload or scan OMR sheet">&#8682; Upload OMR</button>
+  <!-- Floating Action Buttons (Live Camera Scan + Upload) -->
+  <div class="fab-group">
+    <button id="fabScanBtn" class="fab-btn fab-scan" type="button" title="Open Live Camera with OMR Layout Guide">&#128247; Scan</button>
+    <button id="fabUploadBtn" class="fab-btn fab-upload" type="button" title="Upload OMR photo or PDF">&#8682; Upload</button>
+  </div>
+
+  <!-- Live Camera Scanner Modal with On-Screen OMR Layout Guide -->
+  <div id="camModal" class="cam-modal hidden" role="dialog" aria-modal="true">
+    <div class="cam-top-bar">
+      <span id="camTitle" class="cam-title">Align OMR Box Inside Guide</span>
+      <button id="camCloseBtn" class="btn btn-sm btn-danger" type="button">&#10005; Close</button>
+    </div>
+    <div class="cam-stage">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <canvas id="camGuideCanvas"></canvas>
+    </div>
+    <div class="cam-bottom-bar">
+      <span id="camHint" style="font-size:12px; color:#cbd5e1; max-width:48%;">Keep sheet flat &amp; match corners to green frame</span>
+      <button id="camCaptureBtn" class="cam-capture-btn" type="button">&#128247; Capture &amp; Grade</button>
+    </div>
+  </div>
 
   <div id="toast" class="toast"></div>
 
@@ -1056,7 +1145,16 @@
         rollModalSkipBtn: document.getElementById('rollModalSkipBtn'),
         rollModalRotateBtn: document.getElementById('rollModalRotateBtn'),
         rollModalSaveBtn: document.getElementById('rollModalSaveBtn'),
+        openCamBtn: document.getElementById('openCamBtn'),
+        fabScanBtn: document.getElementById('fabScanBtn'),
         fabUploadBtn: document.getElementById('fabUploadBtn'),
+        camModal: document.getElementById('camModal'),
+        camTitle: document.getElementById('camTitle'),
+        camHint: document.getElementById('camHint'),
+        camVideo: document.getElementById('camVideo'),
+        camGuideCanvas: document.getElementById('camGuideCanvas'),
+        camCloseBtn: document.getElementById('camCloseBtn'),
+        camCaptureBtn: document.getElementById('camCaptureBtn'),
         toast: document.getElementById('toast')
       };
 
@@ -1754,7 +1852,8 @@
       function pickChoice(scores, sensitivityPct) {
         const sorted = [...scores].sort((a, b) => a - b);
         const baseline = (sorted[0] + sorted[1]) / 2;
-        const thresholdDelta = Math.max(16, sensitivityPct * 1.45);
+        // Stronger contrast threshold handles both phone photos & high-contrast B&W scanner PDFs
+        const thresholdDelta = Math.max(24, sensitivityPct * 2.1);
 
         const marked = [];
         for (let i = 0; i < 4; i++) {
@@ -2039,8 +2138,47 @@
             ctx.fillText(labels[idx], p.x, p.y);
           });
 
+          // Draw 2.5x Zoomed Magnifier Loupe above the active handle so your finger never hides the corner
+          if (state.draggingHandle !== -1) {
+            const hp = pts[state.draggingHandle];
+            const loupeR = 62;
+            const zoom = 2.5;
+            const lx = Math.max(loupeR + 10, Math.min(els.canvas.width - loupeR - 10, hp.x));
+            const ly = hp.y > loupeR * 2.4 ? hp.y - loupeR * 1.85 : hp.y + loupeR * 1.85;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(lx, ly, loupeR, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.clip();
+
+            const srcW = (loupeR * 2) / zoom / scale;
+            const srcH = (loupeR * 2) / zoom / scale;
+            const srcX = (hp.x / scale) - srcW / 2;
+            const srcY = (hp.y / scale) - srcH / 2;
+            ctx.drawImage(sheet.img, srcX, srcY, srcW, srcH, lx - loupeR, ly - loupeR, loupeR * 2, loupeR * 2);
+
+            // Crisp red crosshair at exact corner point
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(lx - 18, ly);
+            ctx.lineTo(lx + 18, ly);
+            ctx.moveTo(lx, ly - 18);
+            ctx.lineTo(lx, ly + 18);
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.beginPath();
+            ctx.arc(lx, ly, loupeR, 0, Math.PI * 2);
+            ctx.strokeStyle = '#4f46e5';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+          }
+
           els.canvasHint.innerHTML =
-            'Drag the 4 handles (<strong>TL, TR, BR, BL</strong>) directly onto the <strong>4 solid black corner squares</strong>, then turn Adjust 4 Squares OFF.';
+            'Drag any handle — a <strong>zoomed magnifier</strong> appears above your finger for pinpoint alignment.';
         } else {
           els.canvas.width = WARP_W;
           els.canvas.height = WARP_H;
@@ -2076,7 +2214,7 @@
         const pt = getCanvasPoint(e);
         const sheet = state.sheets[state.currentIndex];
         let bestIdx = -1;
-        let bestDist = 42;
+        let bestDist = 64;
         sheet.corners.forEach((c, idx) => {
           const cx = c.x * els.canvas.width;
           const cy = c.y * els.canvas.height;
@@ -3044,6 +3182,193 @@
           showToast('Govt. UGHS 4-Col mode (Auto 4-Square detection)');
         }
         reprocessAllSheets();
+      });
+
+      // ============================================================
+      // LIVE CAMERA SCANNER WITH ON-SCREEN OMR LAYOUT OVERLAY
+      // ============================================================
+
+      let camStream = null;
+      let camGuideBox = { x: 0.05, y: 0.20, w: 0.90, h: 0.58 }; // normalized box on camera view
+
+      function drawCameraGuide() {
+        const c = els.camGuideCanvas;
+        const rect = c.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        c.width = Math.round(rect.width);
+        c.height = Math.round(rect.height);
+        const gctx = c.getContext('2d');
+        gctx.clearRect(0, 0, c.width, c.height);
+
+        const tpl = getActiveTemplate();
+        // Match the 1000:650 aspect ratio of the warped OMR area
+        const targetAspect = WARP_W / WARP_H;
+        let boxW = c.width * 0.90;
+        let boxH = boxW / targetAspect;
+        if (boxH > c.height * 0.72) {
+          boxH = c.height * 0.72;
+          boxW = boxH * targetAspect;
+        }
+        const bx = (c.width - boxW) / 2;
+        const by = (c.height - boxH) / 2;
+        camGuideBox = { x: bx / c.width, y: by / c.height, w: boxW / c.width, h: boxH / c.height };
+
+        // Dim outside area
+        gctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+        gctx.fillRect(0, 0, c.width, c.height);
+        gctx.clearRect(bx, by, boxW, boxH);
+
+        // Outer green alignment frame
+        gctx.strokeStyle = '#22c55e';
+        gctx.lineWidth = 3;
+        gctx.strokeRect(bx, by, boxW, boxH);
+
+        // Corner brackets
+        const m = 18;
+        gctx.strokeStyle = '#4ade80';
+        gctx.lineWidth = 5;
+        [[bx, by, 1, 1], [bx + boxW, by, -1, 1], [bx + boxW, by + boxH, -1, -1], [bx, by + boxH, 1, -1]].forEach(([x, y, dx, dy]) => {
+          gctx.beginPath();
+          gctx.moveTo(x + dx * m, y);
+          gctx.lineTo(x, y);
+          gctx.lineTo(x, y + dy * m);
+          gctx.stroke();
+        });
+
+        // Draw faint template bubble layout inside the frame so user can align directly over the OMR sheet
+        gctx.strokeStyle = 'rgba(74, 222, 128, 0.55)';
+        gctx.lineWidth = 1.2;
+        if (tpl.hasSetCode && tpl.setCode) {
+          tpl.setCode.xs.forEach(rx => {
+            gctx.beginPath();
+            gctx.arc(bx + rx * boxW, by + tpl.setCode.y * boxH, 5, 0, Math.PI * 2);
+            gctx.stroke();
+          });
+        }
+        for (let q = 0; q < 50; q++) {
+          const col = Math.floor(q / tpl.rowsPerCol);
+          const row = q % tpl.rowsPerCol;
+          const cy = by + tpl.rowYs[row] * boxH;
+          tpl.colXs[col].forEach(rx => {
+            gctx.beginPath();
+            gctx.arc(bx + rx * boxW, cy, 3.8, 0, Math.PI * 2);
+            gctx.stroke();
+          });
+        }
+      }
+
+      async function openLiveCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Live camera requires HTTPS (works on GitHub Pages).');
+          return;
+        }
+        try {
+          const tpl = getActiveTemplate();
+          els.camTitle.textContent = `Scan: ${tpl.name}`;
+          els.camHint.textContent = state.templateId === 'ossta_5col'
+            ? 'Fit the red Q01–Q50 box inside the green frame'
+            : 'Fit the 4 black corner squares on the green corners';
+
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+            audio: false
+          });
+          els.camVideo.srcObject = camStream;
+          els.camModal.classList.remove('hidden');
+          await els.camVideo.play();
+          setTimeout(drawCameraGuide, 120);
+        } catch (err) {
+          console.error(err);
+          showToast('Camera permission denied or unavailable.');
+        }
+      }
+
+      function closeLiveCamera() {
+        if (camStream) {
+          camStream.getTracks().forEach(t => t.stop());
+          camStream = null;
+        }
+        els.camVideo.srcObject = null;
+        els.camModal.classList.add('hidden');
+      }
+
+      async function captureFromLiveCamera() {
+        const video = els.camVideo;
+        if (!video.videoWidth || !video.videoHeight) return;
+
+        // Capture full video frame
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const c = document.createElement('canvas');
+        c.width = vw;
+        c.height = vh;
+        c.getContext('2d').drawImage(video, 0, 0, vw, vh);
+        const img = await loadImageFromUrl(c.toDataURL('image/jpeg', 0.92));
+
+        // Compute exact normalized corners of the on-screen green guide box in video pixel coordinates
+        const stageRect = els.camGuideCanvas.getBoundingClientRect();
+        const videoAspect = vw / vh;
+        const stageAspect = stageRect.width / stageRect.height;
+        let visX = 0, visY = 0, visW = 1, visH = 1;
+        if (videoAspect > stageAspect) {
+          visW = stageAspect / videoAspect;
+          visX = (1 - visW) / 2;
+        } else {
+          visH = videoAspect / stageAspect;
+          visY = (1 - visH) / 2;
+        }
+        const gx0 = visX + camGuideBox.x * visW;
+        const gy0 = visY + camGuideBox.y * visH;
+        const gx1 = gx0 + camGuideBox.w * visW;
+        const gy1 = gy0 + camGuideBox.h * visH;
+
+        const guideCorners = [
+          { x: gx0, y: gy0 },
+          { x: gx1, y: gy0 },
+          { x: gx1, y: gy1 },
+          { x: gx0, y: gy1 }
+        ];
+
+        closeLiveCamera();
+
+        const sheetNum = state.sheets.length + 1;
+        const corners = state.templateId === 'ossta_5col'
+          ? guideCorners
+          : (autoDetectFourCorners(img, true).matchedAllFour ? autoDetectFourCorners(img) : guideCorners);
+
+        const sheet = {
+          id: Date.now() + Math.random(),
+          name: `Scan_${sheetNum}`,
+          roll: '',
+          img,
+          corners,
+          warpedDataUrl: '',
+          detectedSet: '',
+          setOverride: 'AUTO',
+          effectiveSet: 'Single',
+          detectedAnswers: Array(50).fill(''),
+          manualOverrides: {},
+          finalAnswers: Array(50).fill(''),
+          answered: 0,
+          correct: 0,
+          wrong: 0,
+          blank: 50,
+          score: 0
+        };
+        evaluateSheet(sheet);
+        state.sheets.push(sheet);
+        state.currentIndex = state.sheets.length - 1;
+        renderCurrentSheet();
+        renderResultsTable();
+        openRollPromptQueue([state.currentIndex]);
+      }
+
+      els.openCamBtn.addEventListener('click', openLiveCamera);
+      els.fabScanBtn.addEventListener('click', openLiveCamera);
+      els.camCloseBtn.addEventListener('click', closeLiveCamera);
+      els.camCaptureBtn.addEventListener('click', captureFromLiveCamera);
+      window.addEventListener('resize', () => {
+        if (!els.camModal.classList.contains('hidden')) drawCameraGuide();
       });
 
       loadLocal();
