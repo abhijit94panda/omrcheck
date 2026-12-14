@@ -590,6 +590,29 @@
       margin-top: 14px;
     }
 
+    /* Floating Upload Button */
+    .fab-upload {
+      position: fixed;
+      right: 16px;
+      bottom: 20px;
+      z-index: 9000;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 12px 18px;
+      border-radius: 999px;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.42);
+      transition: transform 0.15s, background 0.15s;
+    }
+    .fab-upload:hover { background: var(--primary-hover); transform: translateY(-2px); }
+    .fab-upload:active { transform: scale(0.96); }
+
     .toast {
       position: fixed;
       bottom: 18px;
@@ -681,6 +704,14 @@
         <button id="clearSheetsBtn" class="btn btn-sm btn-danger hidden" type="button">Clear All Sheets</button>
       </div>
 
+      <div class="row-flex" style="margin-bottom: 10px;">
+        <span style="font-size:12.5px; font-weight:700; color:var(--muted);">OMR Format:</span>
+        <select id="templateSelect" style="width:auto; flex:1; min-width:210px; padding:7px 10px; font-size:13px; font-weight:600;">
+          <option value="ughs_4col">Govt. UGHS (4-Col, 4 Black Squares — Auto)</option>
+          <option value="ossta_5col">OSSTA Red OMR (5-Col × 10 Rows — Manual Box)</option>
+        </select>
+      </div>
+
       <div id="sheetDropzone" class="dropzone">
         <div class="dropzone-icon">&#8682;</div>
         <h3>Click to upload or drag &amp; drop scanned OMR sheets</h3>
@@ -729,6 +760,8 @@
       <div class="controls-panel">
         <button id="adjustCornersBtn" class="btn btn-sm btn-toggle" type="button">Adjust 4 Squares: OFF</button>
         <button id="autoDetectBtn" class="btn btn-sm" type="button">Auto-Detect Corners</button>
+        <button id="rotateLeftBtn" class="btn btn-sm" type="button" title="Rotate sheet 90° left">&#8634; Rotate L</button>
+        <button id="rotateRightBtn" class="btn btn-sm" type="button" title="Rotate sheet 90° right">&#8635; Rotate R</button>
         <button id="applyAllCornersBtn" class="btn btn-sm" type="button">Apply Corners to All Sheets</button>
         <button id="toggleOverlayBtn" class="btn btn-sm btn-toggle active" type="button">Grid Overlay: ON</button>
 
@@ -844,7 +877,10 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="rollModalTitle">Enter Roll No.</h3>
-        <span id="rollModalCounter" class="modal-badge">Sheet 1 of 1</span>
+        <div class="row-flex" style="gap:6px;">
+          <button id="rollModalRotateBtn" class="btn btn-sm" type="button" title="Rotate photo 90°">&#8635; Rotate 90&deg;</button>
+          <span id="rollModalCounter" class="modal-badge">Sheet 1 of 1</span>
+        </div>
       </div>
       <div class="modal-preview-wrap">
         <img id="rollModalPreview" alt="Student header preview" />
@@ -864,6 +900,9 @@
     </div>
   </div>
 
+  <!-- Floating Upload Button -->
+  <button id="fabUploadBtn" class="fab-upload" type="button" title="Upload or scan OMR sheet">&#8682; Upload OMR</button>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -880,29 +919,60 @@
       const OPTIONS = ['A', 'B', 'C', 'D'];
       const STORAGE_KEY = 'omr_50q_state_v5';
 
-      // Exact bubble coordinates measured from Govt. UGHS Mahalikpada OMR sheets
-      const LAYOUT = {
-        setCode: {
-          y: 0.1030,
-          xs: [0.3186, 0.3702, 0.4218, 0.4710],
-          r: 8
+      // Multi-template OMR layouts (Govt. UGHS 4-Col + OSSTA Red 5-Col)
+      const TEMPLATES = {
+        ughs_4col: {
+          name: 'Govt. UGHS (4-Col)',
+          rowsPerCol: 15,
+          hasSetCode: true,
+          setCode: {
+            y: 0.1030,
+            xs: [0.3186, 0.3702, 0.4218, 0.4710],
+            r: 8
+          },
+          // Calibrated from both direct phone photos and flat mobile-scanner PDFs
+          colXs: [
+            [0.0582, 0.1098, 0.1620, 0.2136], // Q1-15
+            [0.3168, 0.3684, 0.4200, 0.4722], // Q16-30
+            [0.5748, 0.6258, 0.6774, 0.7284], // Q31-45
+            [0.8316, 0.8832, 0.9354, 0.9870]  // Q46-50
+          ],
+          rowYs: [
+            0.3520, 0.3872, 0.4235, 0.4588, 0.4952,
+            0.5658, 0.6014, 0.6383, 0.6730, 0.7094,
+            0.7814, 0.8170, 0.8525, 0.8871, 0.9235
+          ],
+          bubbleR: 7.5,
+          drawR: 11.5
         },
-        colXs: [
-          [0.0582, 0.1098, 0.1614, 0.2130], // Q1-15
-          [0.3162, 0.3666, 0.4194, 0.4710], // Q16-30
-          [0.5742, 0.6246, 0.6774, 0.7290], // Q31-45
-          [0.8322, 0.8838, 0.9354, 0.9870]  // Q46-50
-        ],
-        rowYs: [
-          0.3526, 0.3877, 0.4255, 0.4606, 0.4975,
-          0.5695, 0.6046, 0.6415, 0.6766, 0.7117,
-          0.7837, 0.8197, 0.8548, 0.8908, 0.9258
-        ],
-        bubbleR: 7.5,
-        drawR: 11.5
+        ossta_5col: {
+          name: 'OSSTA Red OMR (5-Col)',
+          rowsPerCol: 10,
+          hasSetCode: false,
+          setCode: null,
+          // 5 columns x 10 rows inside the outer border of the Q01-Q50 response box
+          colXs: [
+            [0.072, 0.106, 0.140, 0.174], // Q1-10
+            [0.270, 0.304, 0.338, 0.372], // Q11-20
+            [0.468, 0.502, 0.536, 0.570], // Q21-30
+            [0.666, 0.700, 0.734, 0.768], // Q31-40
+            [0.864, 0.898, 0.932, 0.966]  // Q41-50
+          ],
+          rowYs: [
+            0.135, 0.223, 0.311, 0.399, 0.487,
+            0.575, 0.663, 0.751, 0.839, 0.927
+          ],
+          bubbleR: 7.5,
+          drawR: 11.0
+        }
       };
 
+      function getActiveTemplate() {
+        return TEMPLATES[state.templateId] || TEMPLATES.ughs_4col;
+      }
+
       const state = {
+        templateId: 'ughs_4col',
         mode: 'single',
         activeSetTab: 'A',
         keys: {
@@ -937,6 +1007,7 @@
         quickPasteInput: document.getElementById('quickPasteInput'),
         applyPasteBtn: document.getElementById('applyPasteBtn'),
         keyGrid: document.getElementById('keyGrid'),
+        templateSelect: document.getElementById('templateSelect'),
         sheetDropzone: document.getElementById('sheetDropzone'),
         sheetFileInput: document.getElementById('sheetFileInput'),
         clearSheetsBtn: document.getElementById('clearSheetsBtn'),
@@ -954,6 +1025,8 @@
         schoolTitleInput: document.getElementById('schoolTitleInput'),
         adjustCornersBtn: document.getElementById('adjustCornersBtn'),
         autoDetectBtn: document.getElementById('autoDetectBtn'),
+        rotateLeftBtn: document.getElementById('rotateLeftBtn'),
+        rotateRightBtn: document.getElementById('rotateRightBtn'),
         applyAllCornersBtn: document.getElementById('applyAllCornersBtn'),
         toggleOverlayBtn: document.getElementById('toggleOverlayBtn'),
         sensitivitySlider: document.getElementById('sensitivitySlider'),
@@ -981,7 +1054,9 @@
         rollModalRollInput: document.getElementById('rollModalRollInput'),
         rollModalNameInput: document.getElementById('rollModalNameInput'),
         rollModalSkipBtn: document.getElementById('rollModalSkipBtn'),
+        rollModalRotateBtn: document.getElementById('rollModalRotateBtn'),
         rollModalSaveBtn: document.getElementById('rollModalSaveBtn'),
+        fabUploadBtn: document.getElementById('fabUploadBtn'),
         toast: document.getElementById('toast')
       };
 
@@ -1282,9 +1357,9 @@
           for (let q = 0; q < 50; q++) {
             const col = Math.floor(q / 15);
             const row = q % 15;
-            const cy = LAYOUT.rowYs[row] * WARP_H + state.nudgeY;
-            const scores = LAYOUT.colXs[col].map(rx =>
-              measureBubbleDarkness(imgData, rx * WARP_W + state.nudgeX, cy, LAYOUT.bubbleR)
+            const cy = TEMPLATES.ughs_4col.rowYs[row] * WARP_H + state.nudgeY;
+            const scores = TEMPLATES.ughs_4col.colXs[col].map(rx =>
+              measureBubbleDarkness(imgData, rx * WARP_W + state.nudgeX, cy, TEMPLATES.ughs_4col.bubbleR)
             );
             const ans = pickChoice(scores, state.sensitivity);
             if (OPTIONS.includes(ans)) {
@@ -1293,8 +1368,8 @@
             }
           }
           if (validCount >= 10) {
-            const setScores = LAYOUT.setCode.xs.map(rx =>
-              measureBubbleDarkness(imgData, rx * WARP_W + state.nudgeX, LAYOUT.setCode.y * WARP_H + state.nudgeY, LAYOUT.setCode.r)
+            const setScores = TEMPLATES.ughs_4col.setCode.xs.map(rx =>
+              measureBubbleDarkness(imgData, rx * WARP_W + state.nudgeX, TEMPLATES.ughs_4col.setCode.y * WARP_H + state.nudgeY, TEMPLATES.ughs_4col.setCode.r)
             );
             const detSet = pickChoice(setScores, state.sensitivity);
             if (state.mode === 'multi' && OPTIONS.includes(detSet)) {
@@ -1699,19 +1774,24 @@
         const nx = state.nudgeX;
         const ny = state.nudgeY;
 
-        const setScores = LAYOUT.setCode.xs.map(rx =>
-          measureBubbleDarkness(imgData, rx * WARP_W + nx, LAYOUT.setCode.y * WARP_H + ny, LAYOUT.setCode.r)
-        );
-        const detectedSet = pickChoice(setScores, state.sensitivity);
-        sheet.detectedSet = OPTIONS.includes(detectedSet) ? detectedSet : '';
+        const tpl = getActiveTemplate();
+        if (tpl.hasSetCode && tpl.setCode) {
+          const setScores = tpl.setCode.xs.map(rx =>
+            measureBubbleDarkness(imgData, rx * WARP_W + nx, tpl.setCode.y * WARP_H + ny, tpl.setCode.r)
+          );
+          const detectedSet = pickChoice(setScores, state.sensitivity);
+          sheet.detectedSet = OPTIONS.includes(detectedSet) ? detectedSet : '';
+        } else {
+          sheet.detectedSet = '';
+        }
 
         const detectedAnswers = Array(50).fill('');
         for (let q = 0; q < 50; q++) {
-          const col = Math.floor(q / 15);
-          const row = q % 15;
-          const cy = LAYOUT.rowYs[row] * WARP_H + ny;
-          const scores = LAYOUT.colXs[col].map(rx =>
-            measureBubbleDarkness(imgData, rx * WARP_W + nx, cy, LAYOUT.bubbleR)
+          const col = Math.floor(q / tpl.rowsPerCol);
+          const row = q % tpl.rowsPerCol;
+          const cy = tpl.rowYs[row] * WARP_H + ny;
+          const scores = tpl.colXs[col].map(rx =>
+            measureBubbleDarkness(imgData, rx * WARP_W + nx, cy, tpl.bubbleR)
           );
           detectedAnswers[q] = pickChoice(scores, state.sensitivity);
         }
@@ -1818,50 +1898,53 @@
         const nx = state.nudgeX;
         const ny = state.nudgeY;
 
+        const tpl = getActiveTemplate();
         // 1. Set Code overlay
-        const activeSet = sheet.setOverride === 'AUTO' ? sheet.detectedSet : sheet.setOverride;
-        LAYOUT.setCode.xs.forEach((rx, idx) => {
-          const cx = rx * WARP_W + nx;
-          const cy = LAYOUT.setCode.y * WARP_H + ny;
-          const opt = OPTIONS[idx];
-          targetCtx.beginPath();
-          targetCtx.arc(cx, cy, LAYOUT.drawR + 1, 0, Math.PI * 2);
-          if (opt === activeSet) {
-            targetCtx.fillStyle = 'rgba(147, 51, 234, 0.25)';
-            targetCtx.fill();
-            targetCtx.strokeStyle = '#7e22ce';
-            targetCtx.lineWidth = 3;
-            targetCtx.stroke();
-          } else {
-            targetCtx.strokeStyle = 'rgba(147, 51, 234, 0.35)';
-            targetCtx.lineWidth = 1.2;
-            targetCtx.stroke();
-          }
-        });
+        if (tpl.hasSetCode && tpl.setCode) {
+          const activeSet = sheet.setOverride === 'AUTO' ? sheet.detectedSet : sheet.setOverride;
+          tpl.setCode.xs.forEach((rx, idx) => {
+            const cx = rx * WARP_W + nx;
+            const cy = tpl.setCode.y * WARP_H + ny;
+            const opt = OPTIONS[idx];
+            targetCtx.beginPath();
+            targetCtx.arc(cx, cy, tpl.drawR + 1, 0, Math.PI * 2);
+            if (opt === activeSet) {
+              targetCtx.fillStyle = 'rgba(147, 51, 234, 0.25)';
+              targetCtx.fill();
+              targetCtx.strokeStyle = '#7e22ce';
+              targetCtx.lineWidth = 3;
+              targetCtx.stroke();
+            } else {
+              targetCtx.strokeStyle = 'rgba(147, 51, 234, 0.35)';
+              targetCtx.lineWidth = 1.2;
+              targetCtx.stroke();
+            }
+          });
+        }
 
         // 2. 50 Questions overlay with color rings + B&W-readable ✓ / ✗ marks
         const keyArr = getKeyForSheet(sheet);
 
         for (let q = 0; q < 50; q++) {
-          const col = Math.floor(q / 15);
-          const row = q % 15;
-          const cy = LAYOUT.rowYs[row] * WARP_H + ny;
+          const col = Math.floor(q / tpl.rowsPerCol);
+          const row = q % tpl.rowsPerCol;
+          const cy = tpl.rowYs[row] * WARP_H + ny;
           const ans = sheet.finalAnswers[q];
           const key = keyArr[q];
 
-          LAYOUT.colXs[col].forEach((rx, oIdx) => {
+          tpl.colXs[col].forEach((rx, oIdx) => {
             const cx = rx * WARP_W + nx;
             const opt = OPTIONS[oIdx];
 
             if (ans === 'DOUBLE') {
               targetCtx.beginPath();
-              targetCtx.arc(cx, cy, LAYOUT.drawR, 0, Math.PI * 2);
+              targetCtx.arc(cx, cy, tpl.drawR, 0, Math.PI * 2);
               targetCtx.strokeStyle = '#d97706';
               targetCtx.lineWidth = 2.4;
               targetCtx.stroke();
               if (key === opt) {
                 targetCtx.beginPath();
-                targetCtx.arc(cx, cy, LAYOUT.drawR + 3, 0, Math.PI * 2);
+                targetCtx.arc(cx, cy, tpl.drawR + 3, 0, Math.PI * 2);
                 targetCtx.strokeStyle = '#1d4ed8';
                 targetCtx.lineWidth = 2.2;
                 targetCtx.stroke();
@@ -1869,7 +1952,7 @@
             } else if (ans === opt) {
               const isCorrect = key && ans === key;
               targetCtx.beginPath();
-              targetCtx.arc(cx, cy, LAYOUT.drawR, 0, Math.PI * 2);
+              targetCtx.arc(cx, cy, tpl.drawR, 0, Math.PI * 2);
               targetCtx.fillStyle = isCorrect ? 'rgba(22, 163, 74, 0.26)' : 'rgba(220, 38, 38, 0.28)';
               targetCtx.fill();
               targetCtx.strokeStyle = isCorrect ? '#15803d' : '#dc2626';
@@ -1888,7 +1971,7 @@
               // Correct answer key when student marked wrong or left blank
               targetCtx.save();
               targetCtx.beginPath();
-              targetCtx.arc(cx, cy, LAYOUT.drawR, 0, Math.PI * 2);
+              targetCtx.arc(cx, cy, tpl.drawR, 0, Math.PI * 2);
               targetCtx.strokeStyle = '#1d4ed8';
               targetCtx.lineWidth = 2.8;
               targetCtx.stroke();
@@ -1900,7 +1983,7 @@
               targetCtx.restore();
             } else {
               targetCtx.beginPath();
-              targetCtx.arc(cx, cy, LAYOUT.drawR - 1, 0, Math.PI * 2);
+              targetCtx.arc(cx, cy, tpl.drawR - 1, 0, Math.PI * 2);
               targetCtx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
               targetCtx.lineWidth = 0.9;
               targetCtx.stroke();
@@ -2469,6 +2552,46 @@
         });
       }
 
+      // Rotate an Image by 90, -90, or 180 degrees and return a fresh Image
+      async function rotateImageDegrees(img, deg) {
+        const rad = (deg * Math.PI) / 180;
+        const swap = Math.abs(deg) === 90 || Math.abs(deg) === 270;
+        const c = document.createElement('canvas');
+        c.width = swap ? img.height : img.width;
+        c.height = swap ? img.width : img.height;
+        const cctx = c.getContext('2d');
+        cctx.fillStyle = '#ffffff';
+        cctx.fillRect(0, 0, c.width, c.height);
+        cctx.translate(c.width / 2, c.height / 2);
+        cctx.rotate(rad);
+        cctx.drawImage(img, -img.width / 2, -img.height / 2);
+        return await loadImageFromUrl(c.toDataURL('image/jpeg', 0.92));
+      }
+
+      // Auto-correct accidental landscape camera photos to portrait
+      async function ensurePortraitImage(img) {
+        if (img.width > img.height * 1.05) {
+          return await rotateImageDegrees(img, 90);
+        }
+        return img;
+      }
+
+      async function rotateCurrentSheet(deg) {
+        const s = state.sheets[state.currentIndex];
+        if (!s) return;
+        s.img = await rotateImageDegrees(s.img, deg);
+        s.corners = state.templateId === 'ossta_5col'
+          ? [{ x: 0.08, y: 0.62 }, { x: 0.92, y: 0.62 }, { x: 0.92, y: 0.90 }, { x: 0.08, y: 0.90 }]
+          : autoDetectFourCorners(s.img);
+        evaluateSheet(s);
+        renderCurrentSheet();
+        renderResultsTable();
+        if (!els.rollModal.classList.contains('hidden')) {
+          els.rollModalPreview.src = createHeaderCropDataUrl(s.img);
+        }
+        showToast('Rotated sheet 90° and re-evaluated');
+      }
+
       async function handleSheetFiles(fileList) {
         const files = Array.from(fileList || []);
         if (!files.length) return;
@@ -2491,15 +2614,20 @@
               const c = document.createElement('canvas');
               c.width = viewport.width;
               c.height = viewport.height;
-              await page.render({ canvasContext: c.getContext('2d'), viewport }).promise;
-              const img = await loadImageFromUrl(c.toDataURL('image/jpeg', 0.92));
+              const pctx = c.getContext('2d');
+              pctx.fillStyle = '#ffffff';
+              pctx.fillRect(0, 0, c.width, c.height);
+              await page.render({ canvasContext: pctx, viewport }).promise;
+              const rawImg = await loadImageFromUrl(c.toDataURL('image/jpeg', 0.92));
+              const img = await ensurePortraitImage(rawImg);
               addSheetFromImage(img, `${file.name.replace(/\.pdf$/i, '')}_P${p}`);
               added++;
             }
           } else if (file.type.startsWith('image/')) {
             const url = URL.createObjectURL(file);
             try {
-              const img = await loadImageFromUrl(url);
+              const rawImg = await loadImageFromUrl(url);
+              const img = await ensurePortraitImage(rawImg);
               addSheetFromImage(img, file.name.replace(/\.[^.]+$/, ''));
               added++;
             } finally {
@@ -2588,7 +2716,9 @@
       }
 
       function addSheetFromImage(img, name) {
-        const corners = autoDetectFourCorners(img);
+        const corners = state.templateId === 'ossta_5col'
+          ? [{ x: 0.08, y: 0.62 }, { x: 0.92, y: 0.62 }, { x: 0.92, y: 0.90 }, { x: 0.08, y: 0.90 }]
+          : autoDetectFourCorners(img);
         const sheet = {
           id: Date.now() + Math.random(),
           name,
@@ -2895,6 +3025,25 @@
           e.preventDefault();
           saveCurrentRollPrompt();
         }
+      });
+
+      els.fabUploadBtn.addEventListener('click', () => {
+        els.sheetFileInput.value = '';
+        els.sheetFileInput.click();
+      });
+
+      els.rotateLeftBtn.addEventListener('click', () => rotateCurrentSheet(-90));
+      els.rotateRightBtn.addEventListener('click', () => rotateCurrentSheet(90));
+      els.rollModalRotateBtn.addEventListener('click', () => rotateCurrentSheet(90));
+
+      els.templateSelect.addEventListener('change', e => {
+        state.templateId = e.target.value;
+        if (state.templateId === 'ossta_5col') {
+          showToast('OSSTA 5-Col mode: Turn "Adjust 4 Squares: ON" to frame the red Q01–Q50 box');
+        } else {
+          showToast('Govt. UGHS 4-Col mode (Auto 4-Square detection)');
+        }
+        reprocessAllSheets();
       });
 
       loadLocal();
