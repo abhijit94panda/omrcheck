@@ -621,6 +621,41 @@
     .fab-btn:active { transform: scale(0.96); }
     .fab-scan { background: #16a34a; }
     .fab-upload { background: var(--primary); }
+    .fab-scan-menu {
+      position: fixed;
+      right: 14px;
+      bottom: 68px;
+      z-index: 9500;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 230px;
+    }
+    .fab-scan-menu .menu-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 2px 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .fab-scan-menu button {
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .fab-scan-menu button:hover { background: #eef2ff; border-color: #a5b4fc; color: var(--primary); }
 
     /* Live Camera Overlay Modal */
     .cam-modal {
@@ -847,6 +882,14 @@
 
         <div class="nudge-group" title="Fine-tune bubble grid alignment">
           <span>Nudge:</span>
+          <select id="nudgeBlockSelect" class="hidden" style="width:auto; padding:3px 6px; font-size:11.5px; font-weight:700; border-radius:6px;">
+            <option value="all">All</option>
+            <option value="0">Q1–10</option>
+            <option value="1">Q11–20</option>
+            <option value="2">Q21–30</option>
+            <option value="3">Q31–40</option>
+            <option value="4">Q41–50</option>
+          </select>
           <button id="nudgeLeft" type="button">&larr;</button>
           <button id="nudgeUp" type="button">&uarr;</button>
           <button id="nudgeDown" type="button">&darr;</button>
@@ -974,9 +1017,16 @@
     </div>
   </div>
 
+  <!-- Floating Scan Type Chooser Menu -->
+  <div id="fabScanMenu" class="fab-scan-menu hidden" role="menu">
+    <div class="menu-title">Choose OMR Type to Scan</div>
+    <button id="fabScanUghsBtn" type="button">&#128196; Govt. UGHS (4-Col)</button>
+    <button id="fabScanOsstaBtn" type="button">&#128997; OSSTA Red OMR (5-Col)</button>
+  </div>
+
   <!-- Floating Action Buttons (Live Camera Scan + Upload) -->
   <div class="fab-group">
-    <button id="fabScanBtn" class="fab-btn fab-scan" type="button" title="Open Live Camera with OMR Layout Guide">&#128247; Scan</button>
+    <button id="fabScanBtn" class="fab-btn fab-scan" type="button" title="Choose OMR type and open Live Camera">&#128247; Scan &#9652;</button>
     <button id="fabUploadBtn" class="fab-btn fab-upload" type="button" title="Upload OMR photo or PDF">&#8682; Upload</button>
   </div>
 
@@ -1085,6 +1135,13 @@
         sensitivity: 22,
         nudgeX: 0,
         nudgeY: 0,
+        blockNudge: [
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+          { x: 0, y: 0 }
+        ],
         draggingHandle: -1
       };
 
@@ -1127,6 +1184,7 @@
         toggleOverlayBtn: document.getElementById('toggleOverlayBtn'),
         sensitivitySlider: document.getElementById('sensitivitySlider'),
         sensitivityVal: document.getElementById('sensitivityVal'),
+        nudgeBlockSelect: document.getElementById('nudgeBlockSelect'),
         nudgeLeft: document.getElementById('nudgeLeft'),
         nudgeRight: document.getElementById('nudgeRight'),
         nudgeUp: document.getElementById('nudgeUp'),
@@ -1153,6 +1211,9 @@
         rollModalRotateBtn: document.getElementById('rollModalRotateBtn'),
         rollModalSaveBtn: document.getElementById('rollModalSaveBtn'),
         openCamBtn: document.getElementById('openCamBtn'),
+        fabScanMenu: document.getElementById('fabScanMenu'),
+        fabScanUghsBtn: document.getElementById('fabScanUghsBtn'),
+        fabScanOsstaBtn: document.getElementById('fabScanOsstaBtn'),
         fabScanBtn: document.getElementById('fabScanBtn'),
         fabUploadBtn: document.getElementById('fabUploadBtn'),
         camModal: document.getElementById('camModal'),
@@ -1187,6 +1248,7 @@
             sensitivity: state.sensitivity,
             nudgeX: state.nudgeX,
             nudgeY: state.nudgeY,
+            blockNudge: state.blockNudge,
             schoolTitle: els.schoolTitleInput.value
           }));
         } catch (e) {}
@@ -1212,6 +1274,12 @@
           if (typeof saved.sensitivity === 'number') state.sensitivity = saved.sensitivity;
           if (typeof saved.nudgeX === 'number') state.nudgeX = saved.nudgeX;
           if (typeof saved.nudgeY === 'number') state.nudgeY = saved.nudgeY;
+          if (Array.isArray(saved.blockNudge) && saved.blockNudge.length === 5) {
+            state.blockNudge = saved.blockNudge.map(b => ({
+              x: typeof b.x === 'number' ? b.x : 0,
+              y: typeof b.y === 'number' ? b.y : 0
+            }));
+          }
           if (saved.schoolTitle) els.schoolTitleInput.value = saved.schoolTitle;
         } catch (e) {}
       }
@@ -1998,9 +2066,10 @@
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / tpl.rowsPerCol);
           const row = q % tpl.rowsPerCol;
-          const cy = tpl.rowYs[row] * tpl.warpH + ny;
+          const bn = (state.templateId === 'ossta_5col' && state.blockNudge[col]) ? state.blockNudge[col] : { x: 0, y: 0 };
+          const cy = tpl.rowYs[row] * tpl.warpH + ny + bn.y;
           const scores = tpl.colXs[col].map(rx =>
-            measureBubbleDarkness(imgData, rx * tpl.warpW + nx, cy, tpl.bubbleR)
+            measureBubbleDarkness(imgData, rx * tpl.warpW + nx + bn.x, cy, tpl.bubbleR)
           );
           detectedAnswers[q] = pickChoice(scores, state.sensitivity);
         }
@@ -2137,12 +2206,13 @@
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / tpl.rowsPerCol);
           const row = q % tpl.rowsPerCol;
-          const cy = tpl.rowYs[row] * tpl.warpH + ny;
+          const bn = (state.templateId === 'ossta_5col' && state.blockNudge[col]) ? state.blockNudge[col] : { x: 0, y: 0 };
+          const cy = tpl.rowYs[row] * tpl.warpH + ny + bn.y;
           const ans = sheet.finalAnswers[q];
           const key = keyArr[q];
 
           tpl.colXs[col].forEach((rx, oIdx) => {
-            const cx = rx * tpl.warpW + nx;
+            const cx = rx * tpl.warpW + nx + bn.x;
             const opt = OPTIONS[oIdx];
 
             if (ans === 'DOUBLE') {
@@ -3235,12 +3305,28 @@
       });
 
       function applyNudge(dx, dy, reset = false) {
-        if (reset) {
-          state.nudgeX = 0;
-          state.nudgeY = 0;
+        const isOssta = state.templateId === 'ossta_5col';
+        const blockVal = isOssta ? els.nudgeBlockSelect.value : 'all';
+
+        if (isOssta && blockVal !== 'all') {
+          const idx = parseInt(blockVal, 10);
+          if (reset) {
+            state.blockNudge[idx] = { x: 0, y: 0 };
+          } else {
+            state.blockNudge[idx].x += dx;
+            state.blockNudge[idx].y += dy;
+          }
         } else {
-          state.nudgeX += dx;
-          state.nudgeY += dy;
+          if (reset) {
+            state.nudgeX = 0;
+            state.nudgeY = 0;
+            if (isOssta) {
+              state.blockNudge = state.blockNudge.map(() => ({ x: 0, y: 0 }));
+            }
+          } else {
+            state.nudgeX += dx;
+            state.nudgeY += dy;
+          }
         }
         saveLocal();
         reprocessAllSheets();
@@ -3288,18 +3374,24 @@
       els.rotateRightBtn.addEventListener('click', () => rotateCurrentSheet(90));
       els.rollModalRotateBtn.addEventListener('click', () => rotateCurrentSheet(90));
 
-      els.templateSelect.addEventListener('change', e => {
-        state.templateId = e.target.value;
+      function setActiveTemplate(tplId, silent = false) {
+        state.templateId = tplId;
+        els.templateSelect.value = tplId;
+        els.nudgeBlockSelect.classList.toggle('hidden', tplId !== 'ossta_5col');
         state.nudgeX = 0;
         state.nudgeY = 0;
         saveLocal();
-        if (state.templateId === 'ossta_5col') {
-          showToast('OSSTA 5-Col mode: Auto-snaps to red Q01–Q50 box');
-        } else {
-          showToast('Govt. UGHS 4-Col mode (Auto 4-Square detection)');
+        if (!silent) {
+          if (tplId === 'ossta_5col') {
+            showToast('OSSTA 5-Col mode: Block-wise Nudge enabled');
+          } else {
+            showToast('Govt. UGHS 4-Col mode (Auto 4-Square detection)');
+          }
         }
         reprocessAllSheets();
-      });
+      }
+
+      els.templateSelect.addEventListener('change', e => setActiveTemplate(e.target.value));
 
       // ============================================================
       // LIVE CAMERA SCANNER WITH ON-SCREEN OMR LAYOUT OVERLAY
@@ -3481,7 +3573,28 @@
       }
 
       els.openCamBtn.addEventListener('click', openLiveCamera);
-      els.fabScanBtn.addEventListener('click', openLiveCamera);
+      els.fabScanBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        els.fabScanMenu.classList.toggle('hidden');
+      });
+
+      els.fabScanUghsBtn.addEventListener('click', () => {
+        els.fabScanMenu.classList.add('hidden');
+        if (state.templateId !== 'ughs_4col') setActiveTemplate('ughs_4col', true);
+        openLiveCamera();
+      });
+
+      els.fabScanOsstaBtn.addEventListener('click', () => {
+        els.fabScanMenu.classList.add('hidden');
+        if (state.templateId !== 'ossta_5col') setActiveTemplate('ossta_5col', true);
+        openLiveCamera();
+      });
+
+      document.addEventListener('click', e => {
+        if (!els.fabScanMenu.classList.contains('hidden') && !els.fabScanMenu.contains(e.target) && e.target !== els.fabScanBtn) {
+          els.fabScanMenu.classList.add('hidden');
+        }
+      });
       els.camCloseBtn.addEventListener('click', closeLiveCamera);
       els.camCaptureBtn.addEventListener('click', captureFromLiveCamera);
       window.addEventListener('resize', () => {
