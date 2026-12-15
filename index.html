@@ -755,6 +755,7 @@
       <div class="status-pills">
         <span id="keyStatusPill" class="pill warn">Key: 0/50</span>
         <span id="sheetCountPill" class="pill">Sheets: 0</span>
+        <button id="jumpSubjBtn" class="btn btn-sm" type="button" style="padding:3px 10px; font-size:12px; border-radius:999px;">&#128221; Add Subjective to PDF</button>
       </div>
     </header>
 
@@ -814,9 +815,10 @@
 
       <div class="row-flex" style="margin-bottom: 10px;">
         <span style="font-size:12.5px; font-weight:700; color:var(--muted);">OMR Format:</span>
-        <select id="templateSelect" style="width:auto; flex:1; min-width:190px; padding:7px 10px; font-size:13px; font-weight:600;">
-          <option value="ughs_4col">Govt. UGHS (4-Col, 4 Black Squares)</option>
-          <option value="ossta_5col">OSSTA Red OMR (5-Col × 10 Rows)</option>
+        <select id="templateSelect" style="width:auto; flex:1; min-width:205px; padding:7px 10px; font-size:13px; font-weight:600;">
+          <option value="auto">Auto-Detect (Standard BSE / OSSTA)</option>
+          <option value="ughs_4col">Standard BSE Format</option>
+          <option value="ossta_5col">OSSTA Format</option>
         </select>
         <button id="openCamBtn" class="btn btn-success btn-sm" type="button">&#128247; Live Camera Scan</button>
       </div>
@@ -854,6 +856,11 @@
         </div>
         <div style="width:120px;">
           <input id="studentRollInput" type="text" placeholder="Roll No." />
+        </div>
+        <div class="row-flex">
+          <span style="font-size:12.5px; font-weight:700; color:var(--muted);">Format:</span>
+          <button class="btn btn-sm sheet-tpl-btn" data-tpl="ughs_4col" type="button">Standard BSE</button>
+          <button class="btn btn-sm sheet-tpl-btn" data-tpl="ossta_5col" type="button">OSSTA</button>
         </div>
         <div id="setOverrideWrap" class="row-flex">
           <span style="font-size:12.5px; font-weight:700; color:var(--purple);">Set:</span>
@@ -990,6 +997,58 @@
         </table>
       </div>
     </section>
+
+    <!-- Step 5: Add Subjective Marks to Previously Generated Report Card PDF -->
+    <section id="subjectiveSection" class="card">
+      <div class="card-header">
+        <div class="step-title">
+          <span class="step-badge">5</span>
+          <span>Add Subjective Marks to Generated PDF</span>
+        </div>
+        <div class="row-flex">
+          <button id="clearSubjPdfBtn" class="btn btn-sm btn-danger hidden" type="button">Clear PDF</button>
+        </div>
+      </div>
+
+      <p style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
+        Upload any OMR Report Card PDF generated earlier by this app. Enter each student's <strong>Subjective Mark</strong> to auto-calculate <strong>Total Marks</strong> and download the completed Report Card PDF.
+      </p>
+
+      <div class="row-flex" style="margin-bottom:10px;">
+        <label class="btn btn-primary grow" style="cursor:pointer;">
+          <span>&#8682; Upload Generated Report Card PDF</span>
+          <input id="subjPdfInput" type="file" accept=".pdf,application/pdf" class="hidden" />
+        </label>
+        <div class="row-flex" style="gap:6px;">
+          <label for="subjMaxInput" style="font-size:12px; font-weight:700; color:var(--muted); white-space:nowrap;">Subj. Full Mark:</label>
+          <input id="subjMaxInput" type="text" inputmode="numeric" value="50" placeholder="50" style="width:68px; text-align:center; padding:7px 8px;" />
+        </div>
+      </div>
+      <div id="subjStatus" class="status-note"></div>
+
+      <div id="subjWorkspace" class="hidden" style="margin-top:12px;">
+        <div class="table-wrap" style="margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Page</th>
+                <th>Roll No.</th>
+                <th>Student Name</th>
+                <th>Objective (/50)</th>
+                <th>Subjective Mark</th>
+                <th>Total Marks</th>
+              </tr>
+            </thead>
+            <tbody id="subjTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="row-flex" style="justify-content:flex-end;">
+          <button id="exportSubjCsvBtn" class="btn btn-success" type="button">&#11015; Export Final Marks CSV</button>
+          <button id="exportSubjPdfBtn" class="btn btn-pdf" type="button">&#128196; Download Updated Report Card PDF</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <!-- Automatic Roll No. Entry Modal -->
@@ -1023,8 +1082,8 @@
   <!-- Floating Scan Type Chooser Menu -->
   <div id="fabScanMenu" class="fab-scan-menu hidden" role="menu">
     <div class="menu-title">Choose OMR Type to Scan</div>
-    <button id="fabScanUghsBtn" type="button">&#128196; Govt. UGHS (4-Col)</button>
-    <button id="fabScanOsstaBtn" type="button">&#128997; OSSTA Red OMR (5-Col)</button>
+    <button id="fabScanUghsBtn" type="button">&#128196; Standard BSE Format</button>
+    <button id="fabScanOsstaBtn" type="button">&#128997; OSSTA Format</button>
   </div>
 
   <!-- Floating Action Buttons (Live Camera Scan + Upload) -->
@@ -1068,7 +1127,7 @@
       // Multi-template OMR layouts with per-template aspect ratio (warpW x warpH)
       const TEMPLATES = {
         ughs_4col: {
-          name: 'Govt. UGHS (4-Col)',
+          name: 'Standard BSE Format',
           warpW: 1000,
           warpH: 650,
           rowsPerCol: 15,
@@ -1093,7 +1152,7 @@
           drawR: 11.5
         },
         ossta_5col: {
-          name: 'OSSTA Red OMR (5-Col)',
+          name: 'OSSTA Format',
           warpW: 1000,
           warpH: 420,
           rowsPerCol: 10,
@@ -1116,12 +1175,21 @@
         }
       };
 
+      function getSheetTemplate(sheet) {
+        const id = (sheet && sheet.templateId)
+          || (state.templateId !== 'auto' ? state.templateId : 'ughs_4col');
+        return TEMPLATES[id] || TEMPLATES.ughs_4col;
+      }
+
       function getActiveTemplate() {
+        const cur = state.sheets[state.currentIndex];
+        if (cur && cur.templateId) return TEMPLATES[cur.templateId] || TEMPLATES.ughs_4col;
         return TEMPLATES[state.templateId] || TEMPLATES.ughs_4col;
       }
 
       const state = {
-        templateId: 'ughs_4col',
+        templateId: 'auto',
+        cameraTemplateId: 'ughs_4col',
         mode: 'single',
         activeSetTab: 'A',
         keys: {
@@ -1227,6 +1295,16 @@
         camGuideCanvas: document.getElementById('camGuideCanvas'),
         camCloseBtn: document.getElementById('camCloseBtn'),
         camCaptureBtn: document.getElementById('camCaptureBtn'),
+        jumpSubjBtn: document.getElementById('jumpSubjBtn'),
+        subjectiveSection: document.getElementById('subjectiveSection'),
+        subjPdfInput: document.getElementById('subjPdfInput'),
+        subjMaxInput: document.getElementById('subjMaxInput'),
+        subjStatus: document.getElementById('subjStatus'),
+        subjWorkspace: document.getElementById('subjWorkspace'),
+        subjTableBody: document.getElementById('subjTableBody'),
+        clearSubjPdfBtn: document.getElementById('clearSubjPdfBtn'),
+        exportSubjPdfBtn: document.getElementById('exportSubjPdfBtn'),
+        exportSubjCsvBtn: document.getElementById('exportSubjCsvBtn'),
         toast: document.getElementById('toast')
       };
 
@@ -1811,8 +1889,95 @@
         return returnMeta ? { corners, matchedAllFour: Boolean(leftPair && rightPair) } : corners;
       }
 
-      // Automatically snap onto the exact red outer border of the OSSTA Q01-Q50 response box
-      function snapOsstaRedBox(img, approxCorners) {
+      // Color-independent structural auto-detector: Standard BSE Format vs. OSSTA Format
+      function detectOmrFormat(img) {
+        // 1. Structural check: 4 solid black corner squares -> Standard BSE Format
+        const fourSq = autoDetectFourCorners(img, true);
+        if (fourSq.matchedAllFour) {
+          return { templateId: 'ughs_4col', corners: fourSq.corners, method: '4-squares' };
+        }
+
+        // 2. Grayscale vertical column divider projection in bottom 38% (works on color & B&W scans)
+        const maxDim = 600;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const octx = off.getContext('2d', { willReadFrequently: true });
+        octx.drawImage(img, 0, 0, w, h);
+        const data = octx.getImageData(0, 0, w, h).data;
+
+        const y0 = Math.floor(h * 0.62);
+        const y1 = Math.floor(h * 0.95);
+        const rh = Math.max(10, y1 - y0);
+
+        const gray = new Uint8Array(w * rh);
+        const integral = new Int32Array((w + 1) * (rh + 1));
+        for (let y = 0; y < rh; y++) {
+          let rSum = 0;
+          const intRow = (y + 1) * (w + 1);
+          const prevRow = y * (w + 1);
+          for (let x = 0; x < w; x++) {
+            const p = ((y0 + y) * w + x) * 4;
+            const g = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+            gray[y * w + x] = g;
+            rSum += g;
+            integral[intRow + x + 1] = integral[prevRow + x + 1] + rSum;
+          }
+        }
+
+        const colProj = new Int32Array(w);
+        const halfWin = 12;
+        for (let y = 0; y < rh; y++) {
+          const wy1 = Math.max(0, y - halfWin);
+          const wy2 = Math.min(rh - 1, y + halfWin);
+          const iY1 = wy1 * (w + 1);
+          const iY2 = (wy2 + 1) * (w + 1);
+          for (let x = 0; x < w; x++) {
+            const g = gray[y * w + x];
+            if (g >= 185) continue;
+            const wx1 = Math.max(0, x - halfWin);
+            const wx2 = Math.min(w - 1, x + halfWin);
+            const area = (wx2 - wx1 + 1) * (wy2 - wy1 + 1);
+            const sum = integral[iY2 + wx2 + 1] - integral[iY1 + wx2 + 1]
+                      - integral[iY2 + wx1] + integral[iY1 + wx1];
+            if (g < (sum / area) - 14) {
+              colProj[x]++;
+            }
+          }
+        }
+
+        const minGap = Math.max(4, Math.floor(w * 0.015));
+        const thresh = rh * 0.40;
+        const lines = [];
+        for (let x = 0; x < w; x++) {
+          if (colProj[x] >= thresh) {
+            if (!lines.length || x - lines[lines.length - 1].end > minGap) {
+              lines.push({ sum: x, cnt: 1, end: x });
+            } else {
+              const last = lines[lines.length - 1];
+              last.sum += x;
+              last.cnt++;
+              last.end = x;
+            }
+          }
+        }
+        const internalDividers = lines
+          .map(l => (l.sum / l.cnt) / w)
+          .filter(nx => nx > 0.12 && nx < 0.88);
+
+        if (internalDividers.length >= 4) {
+          return { templateId: 'ossta_5col', corners: snapOsstaBox(img, null), method: '5-col-dividers' };
+        }
+        // Fallback: if 4 corner squares were not found, default to OSSTA Format if no timing dashes
+        return { templateId: 'ossta_5col', corners: snapOsstaBox(img, null), method: 'fallback' };
+      }
+
+      // Snap onto the outer rectangular border of the OSSTA Q01-Q50 box (works on BOTH color & B&W scans)
+      function snapOsstaBox(img, approxCorners) {
         const maxDim = 640;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const w = Math.round(img.width * scale);
@@ -1825,7 +1990,6 @@
         octx.drawImage(img, 0, 0, w, h);
         const data = octx.getImageData(0, 0, w, h).data;
 
-        // Search window: expand approxCorners by 12% margin (or lower 45% of sheet if none)
         let sx0 = 0.02, sx1 = 0.98, sy0 = 0.52, sy1 = 0.99;
         if (approxCorners && approxCorners.length === 4) {
           const xs = approxCorners.map(p => p.x);
@@ -1845,17 +2009,56 @@
         const rw = ix1 - ix0, rh = iy1 - iy0;
         if (rw < 40 || rh < 20) return approxCorners;
 
+        // Build grayscale integral image for the ROI so B&W scans snap just as cleanly as color photos
+        const gray = new Uint8Array(rw * rh);
+        const integral = new Int32Array((rw + 1) * (rh + 1));
+        let redPixelTotal = 0;
+
+        for (let y = 0; y < rh; y++) {
+          let rSum = 0;
+          const intRow = (y + 1) * (rw + 1);
+          const prevRow = y * (rw + 1);
+          for (let x = 0; x < rw; x++) {
+            const p = ((iy0 + y) * w + (ix0 + x)) * 4;
+            const r = data[p], g = data[p + 1], b = data[p + 2];
+            const lum = (r * 77 + g * 150 + b * 29) >> 8;
+            gray[y * rw + x] = lum;
+            rSum += lum;
+            integral[intRow + x + 1] = integral[prevRow + x + 1] + rSum;
+            if (r - ((g + b) >> 1) > 20 && r > 85) redPixelTotal++;
+          }
+        }
+
+        const useRedChannel = redPixelTotal > (rw * rh * 0.015);
         const rowCounts = new Int32Array(rh);
         const colCounts = new Int32Array(rw);
+        const halfWin = 12;
 
-        for (let y = iy0; y < iy1; y++) {
-          for (let x = ix0; x < ix1; x++) {
-            const p = (y * w + x) * 4;
-            const r = data[p], g = data[p + 1], b = data[p + 2];
-            const redness = r - ((g + b) >> 1);
-            if (redness > 20 && r > 85) {
-              rowCounts[y - iy0]++;
-              colCounts[x - ix0]++;
+        for (let y = 0; y < rh; y++) {
+          const wy1 = Math.max(0, y - halfWin);
+          const wy2 = Math.min(rh - 1, y + halfWin);
+          const iY1 = wy1 * (rw + 1);
+          const iY2 = (wy2 + 1) * (rw + 1);
+          for (let x = 0; x < rw; x++) {
+            let isBorder = false;
+            if (useRedChannel) {
+              const p = ((iy0 + y) * w + (ix0 + x)) * 4;
+              const r = data[p], g = data[p + 1], b = data[p + 2];
+              isBorder = (r - ((g + b) >> 1) > 20 && r > 85);
+            } else {
+              const lum = gray[y * rw + x];
+              if (lum < 185) {
+                const wx1 = Math.max(0, x - halfWin);
+                const wx2 = Math.min(rw - 1, x + halfWin);
+                const area = (wx2 - wx1 + 1) * (wy2 - wy1 + 1);
+                const sum = integral[iY2 + wx2 + 1] - integral[iY1 + wx2 + 1]
+                          - integral[iY2 + wx1] + integral[iY1 + wx1];
+                isBorder = lum < (sum / area) - 16;
+              }
+            }
+            if (isBorder) {
+              rowCounts[y]++;
+              colCounts[x]++;
             }
           }
         }
@@ -1864,20 +2067,17 @@
         for (let i = 0; i < rh; i++) if (rowCounts[i] > maxRow) maxRow = rowCounts[i];
         for (let i = 0; i < rw; i++) if (colCounts[i] > maxCol) maxCol = colCounts[i];
 
-        if (maxRow < rw * 0.35 || maxCol < rh * 0.35) {
+        if (maxRow < rw * 0.32 || maxCol < rh * 0.32) {
           return approxCorners || [
             { x: 0.08, y: 0.62 }, { x: 0.92, y: 0.62 },
             { x: 0.92, y: 0.90 }, { x: 0.08, y: 0.90 }
           ];
         }
 
-        // Find bottom red border (strongest horizontal line near bottom)
         let botY = iy1 - 1;
         for (let i = rh - 1; i >= Math.floor(rh * 0.5); i--) {
           if (rowCounts[i] >= maxRow * 0.55) { botY = iy0 + i; break; }
         }
-        // Find top red border of Q01-Q50 box (first strong horizontal line above the bubbles)
-        // Note: OSSTA box aspect ratio is ~2.38, so height is roughly (rightX - leftX) / 2.38
         let leftX = ix0, rightX = ix1 - 1;
         for (let i = 0; i < Math.floor(rw * 0.35); i++) {
           if (colCounts[i] >= maxCol * 0.45) { leftX = ix0 + i; break; }
@@ -1888,7 +2088,6 @@
 
         const expectedH = (rightX - leftX) / 2.38;
         let topY = Math.max(iy0, Math.round(botY - expectedH));
-        // Refine topY within ±14% of expectedH to lock onto the exact horizontal red border above A B C D
         const searchTopStart = Math.max(iy0, Math.round(topY - expectedH * 0.14));
         const searchTopEnd = Math.min(botY - 10, Math.round(topY + expectedH * 0.14));
         let bestTopScore = -1;
@@ -1949,7 +2148,7 @@
       }
 
       function warpSheetImage(sheet, forceTpl) {
-        const tpl = forceTpl || getActiveTemplate();
+        const tpl = forceTpl || getSheetTemplate(sheet);
         const ww = tpl.warpW;
         const wh = tpl.warpH;
         warpCanvas.width = ww;
@@ -2057,7 +2256,8 @@
         const nx = state.nudgeX;
         const ny = state.nudgeY;
 
-        const tpl = getActiveTemplate();
+        const tpl = getSheetTemplate(sheet);
+        const isOssta = sheet.templateId === 'ossta_5col';
         if (tpl.hasSetCode && tpl.setCode) {
           const setScores = tpl.setCode.xs.map(rx =>
             measureBubbleDarkness(imgData, rx * tpl.warpW + nx, tpl.setCode.y * tpl.warpH + ny, tpl.setCode.r)
@@ -2072,7 +2272,7 @@
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / tpl.rowsPerCol);
           const row = q % tpl.rowsPerCol;
-          const bn = (state.templateId === 'ossta_5col' && state.blockNudge[col]) ? state.blockNudge[col] : { x: 0, y: 0 };
+          const bn = (isOssta && state.blockNudge[col]) ? state.blockNudge[col] : { x: 0, y: 0 };
           const cy = tpl.rowYs[row] * tpl.warpH + ny + bn.y;
           const scores = tpl.colXs[col].map(rx =>
             measureBubbleDarkness(imgData, rx * tpl.warpW + nx + bn.x, cy, tpl.bubbleR)
@@ -2182,7 +2382,8 @@
         const nx = state.nudgeX;
         const ny = state.nudgeY;
 
-        const tpl = getActiveTemplate();
+        const tpl = getSheetTemplate(sheet);
+        const isOssta = sheet.templateId === 'ossta_5col';
         // 1. Set Code overlay
         if (tpl.hasSetCode && tpl.setCode) {
           const activeSet = sheet.setOverride === 'AUTO' ? sheet.detectedSet : sheet.setOverride;
@@ -2212,7 +2413,7 @@
         for (let q = 0; q < 50; q++) {
           const col = Math.floor(q / tpl.rowsPerCol);
           const row = q % tpl.rowsPerCol;
-          const bn = (state.templateId === 'ossta_5col' && state.blockNudge[col]) ? state.blockNudge[col] : { x: 0, y: 0 };
+          const bn = (isOssta && state.blockNudge[col]) ? state.blockNudge[col] : { x: 0, y: 0 };
           const cy = tpl.rowYs[row] * tpl.warpH + ny + bn.y;
           const ans = sheet.finalAnswers[q];
           const key = keyArr[q];
@@ -2366,7 +2567,7 @@
           els.canvasHint.innerHTML =
             'Drag any handle — a <strong>zoomed magnifier</strong> appears above your finger for pinpoint alignment.';
         } else {
-          const tpl = getActiveTemplate();
+          const tpl = getSheetTemplate(sheet);
           els.canvas.width = tpl.warpW;
           els.canvas.height = tpl.warpH;
 
@@ -2525,7 +2726,11 @@
           });
           frag.appendChild(chip);
         }
-        els.breakdownGrid.classList.toggle('cols-5', state.templateId === 'ossta_5col');
+        els.breakdownGrid.classList.toggle('cols-5', sheet.templateId === 'ossta_5col');
+        els.nudgeBlockSelect.classList.toggle('hidden', sheet.templateId !== 'ossta_5col');
+        document.querySelectorAll('.sheet-tpl-btn').forEach(btn => {
+          btn.classList.toggle('btn-primary', btn.dataset.tpl === sheet.templateId);
+        });
         els.breakdownGrid.innerHTML = '';
         els.breakdownGrid.appendChild(frag);
 
@@ -2574,7 +2779,7 @@
 
       async function buildAnnotatedSheetDataUrl(sheet) {
         const off = document.createElement('canvas');
-        const tpl = getActiveTemplate();
+        const tpl = getSheetTemplate(sheet);
         off.width = tpl.warpW;
         off.height = tpl.warpH;
         const octx = off.getContext('2d');
@@ -2727,7 +2932,7 @@
           const imgY = 49;
           const imgW = 176;
           const imgX = (pageW - imgW) / 2;
-          const pdfTpl = getActiveTemplate();
+          const pdfTpl = getSheetTemplate(s);
           const imgH = Math.min(115, imgW * (pdfTpl.warpH / pdfTpl.warpW)); // 114.4mm -> ends at 163.4mm
           const annotatedUrl = await buildAnnotatedSheetDataUrl(s);
           doc.addImage(annotatedUrl, 'JPEG', imgX, imgY, imgW, imgH);
@@ -2861,7 +3066,7 @@
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(7.2);
           doc.setTextColor(100, 116, 139);
-          doc.text(`Page ${idx + 1} of ${sheetList.length}  |  Generated by OMR Answer Sheet Checker`, pageW / 2, 292, { align: 'center' });
+          doc.text(`Page ${idx + 1} of ${sheetList.length}  |  Generated by OMR Answer Sheet Checker by Abhijit Panda`, pageW / 2, 292, { align: 'center' });
         }
 
         const safeName = `${fileNamePrefix}_${new Date().toISOString().slice(0, 10)}.pdf`;
@@ -2910,8 +3115,8 @@
         const s = state.sheets[state.currentIndex];
         if (!s) return;
         s.img = await rotateImageDegrees(s.img, deg);
-        s.corners = state.templateId === 'ossta_5col'
-          ? snapOsstaRedBox(s.img, null)
+        s.corners = s.templateId === 'ossta_5col'
+          ? snapOsstaBox(s.img, null)
           : autoDetectFourCorners(s.img);
         evaluateSheet(s);
         renderCurrentSheet();
@@ -3045,12 +3250,21 @@
         showRollPromptAt(rollPromptPos + 1);
       }
 
-      function addSheetFromImage(img, name) {
-        const corners = state.templateId === 'ossta_5col'
-          ? snapOsstaRedBox(img, null)
-          : autoDetectFourCorners(img);
+      function addSheetFromImage(img, name, forcedTplId) {
+        let tplId = forcedTplId || state.templateId;
+        let corners;
+        if (tplId === 'auto') {
+          const det = detectOmrFormat(img);
+          tplId = det.templateId;
+          corners = det.corners;
+        } else if (tplId === 'ossta_5col') {
+          corners = snapOsstaBox(img, null);
+        } else {
+          corners = autoDetectFourCorners(img);
+        }
         const sheet = {
           id: Date.now() + Math.random(),
+          templateId: tplId,
           name,
           roll: '',
           img,
@@ -3280,7 +3494,7 @@
       els.autoDetectBtn.addEventListener('click', () => {
         const s = state.sheets[state.currentIndex];
         if (!s) return;
-        s.corners = state.templateId === 'ossta_5col' ? snapOsstaRedBox(s.img, s.corners) : autoDetectFourCorners(s.img);
+        s.corners = s.templateId === 'ossta_5col' ? snapOsstaBox(s.img, s.corners) : autoDetectFourCorners(s.img);
         evaluateSheet(s);
         renderCurrentSheet();
         renderResultsTable();
@@ -3314,7 +3528,7 @@
       });
 
       function applyNudge(dx, dy, reset = false) {
-        const isOssta = state.templateId === 'ossta_5col';
+        const curS = state.sheets[state.currentIndex]; const isOssta = (curS ? curS.templateId : state.templateId) === 'ossta_5col';
         const blockVal = isOssta ? els.nudgeBlockSelect.value : 'all';
 
         if (isOssta && blockVal !== 'all') {
@@ -3385,20 +3599,44 @@
 
       function setActiveTemplate(tplId, silent = false) {
         state.templateId = tplId;
+        if (tplId !== 'auto') state.cameraTemplateId = tplId;
         els.templateSelect.value = tplId;
         els.nudgeBlockSelect.classList.toggle('hidden', tplId !== 'ossta_5col');
         state.nudgeX = 0;
         state.nudgeY = 0;
         saveLocal();
         if (!silent) {
-          if (tplId === 'ossta_5col') {
-            showToast('OSSTA 5-Col mode: Block-wise Nudge enabled');
+          if (tplId === 'auto') {
+            showToast('Auto-Detect mode: Automatically identifies Standard BSE or OSSTA');
+          } else if (tplId === 'ossta_5col') {
+            showToast('OSSTA Format selected (Block-wise Nudge enabled)');
           } else {
-            showToast('Govt. UGHS 4-Col mode (Auto 4-Square detection)');
+            showToast('Standard BSE Format selected');
           }
         }
-        reprocessAllSheets();
+        if (tplId !== 'auto' && state.sheets.length) {
+          state.sheets.forEach(s => {
+            s.templateId = tplId;
+            s.corners = tplId === 'ossta_5col' ? snapOsstaBox(s.img, null) : autoDetectFourCorners(s.img);
+          });
+          reprocessAllSheets();
+        }
       }
+
+      document.querySelectorAll('.sheet-tpl-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const s = state.sheets[state.currentIndex];
+          if (!s) return;
+          const newTpl = btn.dataset.tpl;
+          if (s.templateId === newTpl) return;
+          s.templateId = newTpl;
+          s.corners = newTpl === 'ossta_5col' ? snapOsstaBox(s.img, null) : autoDetectFourCorners(s.img);
+          evaluateSheet(s);
+          renderCurrentSheet();
+          renderResultsTable();
+          showToast(`Switched this sheet to ${TEMPLATES[newTpl].name}`);
+        });
+      });
 
       els.templateSelect.addEventListener('change', e => setActiveTemplate(e.target.value));
 
@@ -3418,8 +3656,8 @@
         const gctx = c.getContext('2d');
         gctx.clearRect(0, 0, c.width, c.height);
 
-        const tpl = getActiveTemplate();
-        // Match the 1000:650 aspect ratio of the warped OMR area
+        const tpl = TEMPLATES[state.cameraTemplateId] || TEMPLATES.ughs_4col;
+        // Match the exact aspect ratio of the selected OMR format
         const targetAspect = tpl.warpW / tpl.warpH;
         let boxW = c.width * 0.90;
         let boxH = boxW / targetAspect;
@@ -3481,10 +3719,11 @@
           return;
         }
         try {
-          const tpl = getActiveTemplate();
+          if (state.templateId !== 'auto') state.cameraTemplateId = state.templateId;
+          const tpl = TEMPLATES[state.cameraTemplateId] || TEMPLATES.ughs_4col;
           els.camTitle.textContent = `Scan: ${tpl.name}`;
-          els.camHint.textContent = state.templateId === 'ossta_5col'
-            ? 'Fit the red Q01–Q50 box inside the green frame'
+          els.camHint.textContent = state.cameraTemplateId === 'ossta_5col'
+            ? 'Fit the Q01–Q50 response box inside the green frame'
             : 'Fit the 4 black corner squares on the green corners';
 
           camStream = await navigator.mediaDevices.getUserMedia({
@@ -3550,12 +3789,14 @@
         closeLiveCamera();
 
         const sheetNum = state.sheets.length + 1;
-        const corners = state.templateId === 'ossta_5col'
-          ? snapOsstaRedBox(img, guideCorners)
+        const camTplId = state.cameraTemplateId || 'ughs_4col';
+        const corners = camTplId === 'ossta_5col'
+          ? snapOsstaBox(img, guideCorners)
           : (autoDetectFourCorners(img, true).matchedAllFour ? autoDetectFourCorners(img) : guideCorners);
 
         const sheet = {
           id: Date.now() + Math.random(),
+          templateId: camTplId,
           name: `Scan_${sheetNum}`,
           roll: '',
           img,
@@ -3589,13 +3830,13 @@
 
       els.fabScanUghsBtn.addEventListener('click', () => {
         els.fabScanMenu.classList.add('hidden');
-        if (state.templateId !== 'ughs_4col') setActiveTemplate('ughs_4col', true);
+        state.cameraTemplateId = 'ughs_4col';
         openLiveCamera();
       });
 
       els.fabScanOsstaBtn.addEventListener('click', () => {
         els.fabScanMenu.classList.add('hidden');
-        if (state.templateId !== 'ossta_5col') setActiveTemplate('ossta_5col', true);
+        state.cameraTemplateId = 'ossta_5col';
         openLiveCamera();
       });
 
@@ -3609,6 +3850,336 @@
       window.addEventListener('resize', () => {
         if (!els.camModal.classList.contains('hidden')) drawCameraGuide();
       });
+
+      // ============================================================
+      // STEP 5: ADD SUBJECTIVE MARKS TO GENERATED REPORT CARD PDF
+      // ============================================================
+
+      const subjState = {
+        pdfDoc: null,
+        fileName: '',
+        entries: [] // { pageNum, name, roll, objective, subjective }
+      };
+
+      function formatMarkVal(num) {
+        if (!Number.isFinite(num)) return '';
+        return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
+      }
+
+      function getSubjMax() {
+        const raw = (els.subjMaxInput.value || '').trim();
+        if (!raw) return null;
+        const n = parseFloat(raw);
+        return Number.isFinite(n) && n > 0 ? n : null;
+      }
+
+      function computeTotalText(entry) {
+        const obj = parseFloat(entry.objective);
+        const subRaw = String(entry.subjective ?? '').trim();
+        if (subRaw === '' || !Number.isFinite(parseFloat(subRaw))) {
+          return { totalNum: null, display: '—' };
+        }
+        const sub = parseFloat(subRaw);
+        const total = (Number.isFinite(obj) ? obj : 0) + sub;
+        const subjMax = getSubjMax();
+        const totalMax = subjMax ? (50 + subjMax) : null;
+        const disp = totalMax
+          ? `${formatMarkVal(total)} / ${formatMarkVal(totalMax)}`
+          : formatMarkVal(total);
+        return { totalNum: total, totalMax, display: disp };
+      }
+
+      function parseReportPageInfo(text, pageNum) {
+        const clean = String(text || '').replace(/\s+/g, ' ');
+        let name = `Student_P${pageNum}`;
+        let roll = '';
+        let objective = 0;
+
+        // Extract Student Name between "Student:" and "Roll No.:"
+        const nameMatch = clean.match(/Student:\s*(.+?)\s+Roll\s*No\.?:/i);
+        if (nameMatch && nameMatch[1]) {
+          name = nameMatch[1].trim();
+        }
+
+        // Extract Roll No. between "Roll No.:" and "Set Code:"
+        const rollMatch = clean.match(/Roll\s*No\.?:\s*(.+?)\s+Set\s*Code:/i);
+        if (rollMatch && rollMatch[1]) {
+          const r = rollMatch[1].trim();
+          roll = r === '-' ? '' : r;
+        }
+
+        // Extract Objective (OMR) score from "XX / 50" or "XX/50"
+        const scoreMatch = clean.match(/(\d+(?:\.\d+)?)\s*\/\s*50\b/);
+        if (scoreMatch) {
+          objective = parseFloat(scoreMatch[1]);
+        }
+
+        return { pageNum, name, roll, objective, subjective: '' };
+      }
+
+      function renderSubjTable() {
+        const hasEntries = subjState.entries.length > 0;
+        els.subjWorkspace.classList.toggle('hidden', !hasEntries);
+        els.clearSubjPdfBtn.classList.toggle('hidden', !hasEntries);
+        if (!hasEntries) return;
+
+        const tbody = els.subjTableBody;
+        tbody.innerHTML = '';
+
+        subjState.entries.forEach((entry, idx) => {
+          const tr = document.createElement('tr');
+          const tot = computeTotalText(entry);
+
+          tr.innerHTML = `
+            <td>${entry.pageNum}</td>
+            <td><strong>${escapeHtml(entry.roll || '-')}</strong></td>
+            <td>${escapeHtml(entry.name)}</td>
+            <td>
+              <input type="text" inputmode="decimal" class="subj-obj-inp" data-idx="${idx}"
+                value="${escapeHtml(formatMarkVal(entry.objective))}"
+                style="width:62px; padding:5px 6px; text-align:center; font-weight:700;" />
+            </td>
+            <td>
+              <input type="text" inputmode="decimal" class="subj-mark-inp" data-idx="${idx}"
+                value="${escapeHtml(entry.subjective)}" placeholder="Enter"
+                style="width:76px; padding:5px 8px; text-align:center; font-weight:700; border-color:var(--primary);" />
+            </td>
+            <td class="subj-total-cell" data-idx="${idx}" style="font-weight:800; color:var(--primary);">${escapeHtml(tot.display)}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+        tbody.querySelectorAll('.subj-obj-inp').forEach(inp => {
+          inp.addEventListener('input', e => {
+            const idx = parseInt(e.target.dataset.idx, 10);
+            const val = parseFloat(e.target.value);
+            subjState.entries[idx].objective = Number.isFinite(val) ? val : 0;
+            updateSubjRowTotal(idx);
+          });
+        });
+
+        tbody.querySelectorAll('.subj-mark-inp').forEach(inp => {
+          inp.addEventListener('input', e => {
+            const idx = parseInt(e.target.dataset.idx, 10);
+            subjState.entries[idx].subjective = e.target.value;
+            updateSubjRowTotal(idx);
+          });
+          inp.addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              const idx = parseInt(e.target.dataset.idx, 10);
+              const nextInp = tbody.querySelector(`.subj-mark-inp[data-idx="${idx + 1}"]`);
+              if (nextInp) {
+                nextInp.focus();
+                nextInp.select();
+              }
+            }
+          });
+        });
+      }
+
+      function updateSubjRowTotal(idx) {
+        const entry = subjState.entries[idx];
+        const cell = els.subjTableBody.querySelector(`.subj-total-cell[data-idx="${idx}"]`);
+        if (entry && cell) {
+          cell.textContent = computeTotalText(entry).display;
+        }
+      }
+
+      async function handleSubjPdfUpload(file) {
+        if (!file) return;
+        if (!window.pdfjsLib) {
+          showToast('PDF library still loading. Please try again.');
+          return;
+        }
+        try {
+          els.subjStatus.textContent = `Reading ${file.name}...`;
+          const buf = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+          const entries = [];
+
+          for (let p = 1; p <= pdf.numPages; p++) {
+            els.subjStatus.textContent = `Extracting student info — page ${p} of ${pdf.numPages}...`;
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+            const text = extractOrderedPdfPageText(content);
+            entries.push(parseReportPageInfo(text, p));
+          }
+
+          subjState.pdfDoc = pdf;
+          subjState.fileName = file.name.replace(/\.pdf$/i, '');
+          subjState.entries = entries;
+          els.subjStatus.textContent = `Loaded ${entries.length} student page(s) from ${file.name}. Enter Subjective marks below.`;
+          renderSubjTable();
+
+          // Focus the first Subjective input for fast entry
+          const firstInp = els.subjTableBody.querySelector('.subj-mark-inp[data-idx="0"]');
+          if (firstInp) firstInp.focus();
+        } catch (err) {
+          console.error(err);
+          els.subjStatus.textContent = '';
+          showToast('Could not read uploaded PDF.');
+        }
+      }
+
+      async function exportUpdatedSubjectivePDF() {
+        if (!subjState.pdfDoc || !subjState.entries.length) return;
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          showToast('PDF generator still loading. Check internet connection.');
+          return;
+        }
+
+        const totalPages = subjState.entries.length;
+        els.subjStatus.textContent = `Generating updated PDF (0 / ${totalPages})...`;
+        showToast(`Stamping Subjective & Total marks on ${totalPages} page(s)...`);
+
+        try {
+          const { jsPDF } = window.jspdf;
+          const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+          const pageW = 210;
+          const pageH = 297;
+          const margin = 11;
+          const contentW = pageW - margin * 2; // 188mm
+          const rcY = 241.5;
+          const rcH = 18;
+          const rcW = contentW / 3;
+          const subjMax = getSubjMax();
+
+          for (let i = 0; i < totalPages; i++) {
+            if (i > 0) doc.addPage();
+            const entry = subjState.entries[i];
+            els.subjStatus.textContent = `Generating updated PDF (${i + 1} / ${totalPages})...`;
+
+            // Render original report card page cleanly at high resolution
+            const page = await subjState.pdfDoc.getPage(entry.pageNum);
+            const viewport = page.getViewport({ scale: 2.2 });
+            const c = document.createElement('canvas');
+            c.width = viewport.width;
+            c.height = viewport.height;
+            const pctx = c.getContext('2d');
+            pctx.fillStyle = '#ffffff';
+            pctx.fillRect(0, 0, c.width, c.height);
+            await page.render({ canvasContext: pctx, viewport }).promise;
+
+            const pageImgUrl = c.toDataURL('image/jpeg', 0.92);
+            doc.addImage(pageImgUrl, 'JPEG', 0, 0, pageW, pageH);
+
+            // Cleanly mask the writable area of Objective, Subjective, and Total boxes so re-edits never overlap
+            const col0X = margin;
+            const col1X = margin + rcW;
+            const col2X = margin + rcW * 2;
+
+            // Update Objective box (in case teacher adjusted it)
+            doc.setFillColor(248, 250, 252);
+            doc.rect(col0X + 0.6, rcY + 6.5, rcW - 1.2, rcH - 7.0, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(12);
+            doc.setTextColor(15, 23, 42);
+            doc.text(`${formatMarkVal(entry.objective)} / 50`, col0X + rcW / 2, rcY + 13.8, { align: 'center' });
+
+            // Stamp Subjective & Total marks if Subjective was entered
+            const subRaw = String(entry.subjective ?? '').trim();
+            if (subRaw !== '' && Number.isFinite(parseFloat(subRaw))) {
+              const subNum = parseFloat(subRaw);
+              const subText = subjMax
+                ? `${formatMarkVal(subNum)} / ${formatMarkVal(subjMax)}`
+                : formatMarkVal(subNum);
+              const totInfo = computeTotalText(entry);
+
+              // Column 1: MARK IN SUBJECTIVE
+              doc.setFillColor(255, 255, 255);
+              doc.rect(col1X + 0.6, rcY + 6.5, rcW - 1.2, rcH - 7.0, 'F');
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(12);
+              doc.setTextColor(15, 23, 42);
+              doc.text(subText, col1X + rcW / 2, rcY + 13.8, { align: 'center' });
+
+              // Column 2: TOTAL MARKS
+              doc.setFillColor(255, 255, 255);
+              doc.rect(col2X + 0.6, rcY + 6.5, rcW - 1.2, rcH - 7.0, 'F');
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(12.5);
+              doc.setTextColor(22, 101, 52);
+              doc.text(totInfo.display, col2X + rcW / 2, rcY + 13.8, { align: 'center' });
+            }
+          }
+
+          const outName = `${subjState.fileName || 'OMR_Report'}_With_Subjective.pdf`;
+          doc.save(outName);
+          els.subjStatus.textContent = `Downloaded ${outName}`;
+          showToast(`Downloaded ${outName}`);
+        } catch (err) {
+          console.error(err);
+          els.subjStatus.textContent = '';
+          showToast('Error generating updated PDF.');
+        }
+      }
+
+      function exportSubjCSV() {
+        if (!subjState.entries.length) return;
+        const subjMax = getSubjMax();
+        const totalMax = subjMax ? (50 + subjMax) : null;
+        const headers = [
+          'Page', 'Roll No', 'Student Name', 'Objective (/50)',
+          subjMax ? `Subjective (/${formatMarkVal(subjMax)})` : 'Subjective',
+          totalMax ? `Total (/${formatMarkVal(totalMax)})` : 'Total',
+          'Percentage'
+        ];
+        const rows = [headers.join(',')];
+        subjState.entries.forEach(e => {
+          const tot = computeTotalText(e);
+          const pct = (tot.totalNum !== null && totalMax)
+            ? ((tot.totalNum / totalMax) * 100).toFixed(1) + '%'
+            : '';
+          rows.push([
+            e.pageNum,
+            `"${String(e.roll || '').replace(/"/g, '""')}"`,
+            `"${String(e.name || '').replace(/"/g, '""')}"`,
+            formatMarkVal(e.objective),
+            String(e.subjective ?? '').trim(),
+            tot.totalNum !== null ? formatMarkVal(tot.totalNum) : '',
+            pct
+          ].join(','));
+        });
+
+        const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${subjState.fileName || 'Final_Marks'}_With_Subjective.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Exported Final Marks CSV');
+      }
+
+      els.jumpSubjBtn.addEventListener('click', () => {
+        els.subjectiveSection.scrollIntoView({ behavior: 'smooth' });
+      });
+
+      els.subjPdfInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files[0]) {
+          handleSubjPdfUpload(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      els.subjMaxInput.addEventListener('input', () => {
+        subjState.entries.forEach((_, idx) => updateSubjRowTotal(idx));
+      });
+
+      els.clearSubjPdfBtn.addEventListener('click', () => {
+        subjState.pdfDoc = null;
+        subjState.fileName = '';
+        subjState.entries = [];
+        els.subjStatus.textContent = '';
+        renderSubjTable();
+        showToast('Cleared uploaded report PDF');
+      });
+
+      els.exportSubjPdfBtn.addEventListener('click', exportUpdatedSubjectivePDF);
+      els.exportSubjCsvBtn.addEventListener('click', exportSubjCSV);
 
       loadLocal();
       els.sensitivitySlider.value = state.sensitivity;
