@@ -843,6 +843,7 @@
           <button id="prevSheetBtn" class="btn btn-sm" type="button">&larr; Prev</button>
           <span id="sheetCounter" style="font-size:13px; font-weight:700;">Sheet 1 / 1</span>
           <button id="nextSheetBtn" class="btn btn-sm" type="button">Next &rarr;</button>
+          <button id="correctObjStep3Btn" class="btn btn-sm btn-toggle" type="button" title="Jump to Question Breakdown to override Objective marks">&#9998; Correct Objective</button>
           <button id="exportSinglePdfBtn" class="btn btn-sm btn-pdf" type="button">&#128196; This Sheet PDF</button>
           <button id="deleteSheetBtn" class="btn btn-sm btn-danger" type="button" title="Remove this uploaded OMR sheet">&#128465; Clear Sheet</button>
           <button id="reuploadSheetBtn" class="btn btn-sm" type="button" title="Clear this sheet and upload a new photo">&#8635; Clear &amp; Re-upload</button>
@@ -1006,18 +1007,23 @@
           <span>Add Subjective Marks to Generated PDF</span>
         </div>
         <div class="row-flex">
+          <button id="toggleEditObjBtn" class="btn btn-sm btn-toggle" type="button" title="Unlock Objective marks (/50) for manual correction">&#9998; Correct Objective Mark: OFF</button>
           <button id="clearSubjPdfBtn" class="btn btn-sm btn-danger hidden" type="button">Clear PDF</button>
         </div>
       </div>
 
       <p style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
-        Upload any OMR Report Card PDF generated earlier by this app. Enter each student's <strong>Subjective Mark</strong> to auto-calculate <strong>Total Marks</strong> and download the completed Report Card PDF.
+        Upload any OMR Report Card PDF generated earlier by this app. Enter each student's <strong>Subjective Mark</strong> (entries above full mark are blocked) to auto-calculate <strong>Total Marks</strong> and download the updated Report Card PDF.
       </p>
 
       <div class="row-flex" style="margin-bottom:10px;">
         <label class="btn btn-primary grow" style="cursor:pointer;">
           <span>&#8682; Upload Generated Report Card PDF</span>
           <input id="subjPdfInput" type="file" accept=".pdf,application/pdf" class="hidden" />
+        </label>
+        <label id="appendSubjPdfLabel" class="btn hidden" style="cursor:pointer;" title="Append pages from another generated OMR Report PDF">
+          <span>+ Append Another PDF</span>
+          <input id="appendSubjPdfInput" type="file" accept=".pdf,application/pdf" class="hidden" />
         </label>
         <div class="row-flex" style="gap:6px;">
           <label for="subjMaxInput" style="font-size:12px; font-weight:700; color:var(--muted); white-space:nowrap;">Subj. Full Mark:</label>
@@ -1031,11 +1037,11 @@
           <table>
             <thead>
               <tr>
-                <th>Page</th>
+                <th>#</th>
                 <th>Roll No.</th>
                 <th>Student Name</th>
                 <th>Objective (/50)</th>
-                <th>Subjective Mark</th>
+                <th id="subjColHeader">Subjective (/50)</th>
                 <th>Total Marks</th>
               </tr>
             </thead>
@@ -1295,10 +1301,15 @@
         camGuideCanvas: document.getElementById('camGuideCanvas'),
         camCloseBtn: document.getElementById('camCloseBtn'),
         camCaptureBtn: document.getElementById('camCaptureBtn'),
+        correctObjStep3Btn: document.getElementById('correctObjStep3Btn'),
         jumpSubjBtn: document.getElementById('jumpSubjBtn'),
         subjectiveSection: document.getElementById('subjectiveSection'),
+        toggleEditObjBtn: document.getElementById('toggleEditObjBtn'),
         subjPdfInput: document.getElementById('subjPdfInput'),
+        appendSubjPdfLabel: document.getElementById('appendSubjPdfLabel'),
+        appendSubjPdfInput: document.getElementById('appendSubjPdfInput'),
         subjMaxInput: document.getElementById('subjMaxInput'),
+        subjColHeader: document.getElementById('subjColHeader'),
         subjStatus: document.getElementById('subjStatus'),
         subjWorkspace: document.getElementById('subjWorkspace'),
         subjTableBody: document.getElementById('subjTableBody'),
@@ -3856,9 +3867,9 @@
       // ============================================================
 
       const subjState = {
-        pdfDoc: null,
         fileName: '',
-        entries: [] // { pageNum, name, roll, objective, subjective }
+        editObjective: false,
+        entries: [] // { pdfDoc, pageNum, name, roll, objective, lastValidObj, subjective, lastValidSubj }
       };
 
       function formatMarkVal(num) {
@@ -3871,6 +3882,22 @@
         if (!raw) return null;
         const n = parseFloat(raw);
         return Number.isFinite(n) && n > 0 ? n : null;
+      }
+
+      function updateSubjHeaderLabel() {
+        const m = getSubjMax();
+        els.subjColHeader.textContent = m ? `Subjective (/${formatMarkVal(m)})` : 'Subjective Mark';
+      }
+
+      function flashInvalidInput(inp, msg) {
+        inp.style.borderColor = 'var(--red)';
+        inp.style.backgroundColor = '#fef2f2';
+        clearTimeout(inp._errT);
+        inp._errT = setTimeout(() => {
+          inp.style.borderColor = 'var(--primary)';
+          inp.style.backgroundColor = '#ffffff';
+        }, 1200);
+        showToast(msg);
       }
 
       function computeTotalText(entry) {
@@ -3889,11 +3916,12 @@
         return { totalNum: total, totalMax, display: disp };
       }
 
-      function parseReportPageInfo(text, pageNum) {
+      function parseReportPageInfo(text, pageNum, pdfDoc) {
         const clean = String(text || '').replace(/\s+/g, ' ');
         let name = `Student_P${pageNum}`;
         let roll = '';
         let objective = 0;
+        let subjective = '';
 
         // Extract Student Name between "Student:" and "Roll No.:"
         const nameMatch = clean.match(/Student:\s*(.+?)\s+Roll\s*No\.?:/i);
@@ -3908,41 +3936,72 @@
           roll = r === '-' ? '' : r;
         }
 
-        // Extract Objective (OMR) score from "XX / 50" or "XX/50"
+        // Extract Objective (OMR) score from "XX / 50"
         const scoreMatch = clean.match(/(\d+(?:\.\d+)?)\s*\/\s*50\b/);
         if (scoreMatch) {
-          objective = parseFloat(scoreMatch[1]);
+          objective = Math.min(50, Math.max(0, parseFloat(scoreMatch[1])));
         }
 
-        return { pageNum, name, roll, objective, subjective: '' };
+        // If re-uploading a previously stamped _With_Subjective.pdf, recover existing Subjective mark
+        const afterTotalHdr = clean.split(/TOTAL\s+MARKS/i)[1] || '';
+        if (afterTotalHdr) {
+          const fracMatches = [...afterTotalHdr.matchAll(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/g)];
+          // fracMatches[0] is Objective (XX / 50); fracMatches[1] (if present) is Subjective (YY / SubjMax)
+          if (fracMatches.length >= 2) {
+            subjective = fracMatches[1][1];
+          }
+        }
+
+        return {
+          pdfDoc,
+          pageNum,
+          name,
+          roll,
+          objective,
+          lastValidObj: formatMarkVal(objective),
+          subjective,
+          lastValidSubj: subjective
+        };
       }
 
       function renderSubjTable() {
         const hasEntries = subjState.entries.length > 0;
         els.subjWorkspace.classList.toggle('hidden', !hasEntries);
         els.clearSubjPdfBtn.classList.toggle('hidden', !hasEntries);
+        els.appendSubjPdfLabel.classList.toggle('hidden', !hasEntries);
+
+        els.toggleEditObjBtn.innerHTML = subjState.editObjective
+          ? '&#9998; Correct Objective Mark: ON'
+          : '&#9998; Correct Objective Mark: OFF';
+        els.toggleEditObjBtn.classList.toggle('active', subjState.editObjective);
+
+        updateSubjHeaderLabel();
         if (!hasEntries) return;
 
         const tbody = els.subjTableBody;
         tbody.innerHTML = '';
+        const subjMax = getSubjMax();
 
         subjState.entries.forEach((entry, idx) => {
           const tr = document.createElement('tr');
           const tot = computeTotalText(entry);
+          const objDisp = formatMarkVal(entry.objective);
+
+          const objCellHtml = subjState.editObjective
+            ? `<input type="text" inputmode="decimal" class="subj-obj-inp" data-idx="${idx}"
+                value="${escapeHtml(objDisp)}"
+                style="width:64px; padding:5px 6px; text-align:center; font-weight:700; border-color:#d97706; background:#fffbeb;" />`
+            : `<span style="font-weight:700; color:var(--text);">${escapeHtml(objDisp)} / 50</span>`;
 
           tr.innerHTML = `
-            <td>${entry.pageNum}</td>
+            <td>${idx + 1}</td>
             <td><strong>${escapeHtml(entry.roll || '-')}</strong></td>
             <td>${escapeHtml(entry.name)}</td>
-            <td>
-              <input type="text" inputmode="decimal" class="subj-obj-inp" data-idx="${idx}"
-                value="${escapeHtml(formatMarkVal(entry.objective))}"
-                style="width:62px; padding:5px 6px; text-align:center; font-weight:700;" />
-            </td>
+            <td>${objCellHtml}</td>
             <td>
               <input type="text" inputmode="decimal" class="subj-mark-inp" data-idx="${idx}"
-                value="${escapeHtml(entry.subjective)}" placeholder="Enter"
-                style="width:76px; padding:5px 8px; text-align:center; font-weight:700; border-color:var(--primary);" />
+                value="${escapeHtml(entry.subjective)}" placeholder="${subjMax ? '0–' + formatMarkVal(subjMax) : 'Enter'}"
+                style="width:78px; padding:5px 8px; text-align:center; font-weight:700; border-color:var(--primary);" />
             </td>
             <td class="subj-total-cell" data-idx="${idx}" style="font-weight:800; color:var(--primary);">${escapeHtml(tot.display)}</td>
           `;
@@ -3952,8 +4011,27 @@
         tbody.querySelectorAll('.subj-obj-inp').forEach(inp => {
           inp.addEventListener('input', e => {
             const idx = parseInt(e.target.dataset.idx, 10);
-            const val = parseFloat(e.target.value);
-            subjState.entries[idx].objective = Number.isFinite(val) ? val : 0;
+            const entry = subjState.entries[idx];
+            const raw = e.target.value.trim();
+
+            if (raw === '') {
+              entry.objective = 0;
+              entry.lastValidObj = '';
+              updateSubjRowTotal(idx);
+              return;
+            }
+            if (!/^\d*(\.\d*)?$/.test(raw)) {
+              e.target.value = entry.lastValidObj;
+              return;
+            }
+            const val = parseFloat(raw);
+            if (Number.isFinite(val) && val > 50) {
+              e.target.value = entry.lastValidObj;
+              flashInvalidInput(e.target, 'Objective mark cannot exceed full mark (50)');
+              return;
+            }
+            entry.objective = Number.isFinite(val) ? val : 0;
+            entry.lastValidObj = raw;
             updateSubjRowTotal(idx);
           });
         });
@@ -3961,9 +4039,34 @@
         tbody.querySelectorAll('.subj-mark-inp').forEach(inp => {
           inp.addEventListener('input', e => {
             const idx = parseInt(e.target.dataset.idx, 10);
-            subjState.entries[idx].subjective = e.target.value;
+            const entry = subjState.entries[idx];
+            const raw = e.target.value.trim();
+
+            if (raw === '') {
+              entry.subjective = '';
+              entry.lastValidSubj = '';
+              updateSubjRowTotal(idx);
+              return;
+            }
+            // Disallow negative signs or non-numeric characters
+            if (!/^\d*(\.\d*)?$/.test(raw)) {
+              e.target.value = entry.lastValidSubj;
+              flashInvalidInput(e.target, 'Enter a valid non-negative mark');
+              return;
+            }
+            const val = parseFloat(raw);
+            const maxAllowed = getSubjMax();
+            if (maxAllowed !== null && Number.isFinite(val) && val > maxAllowed) {
+              e.target.value = entry.lastValidSubj;
+              flashInvalidInput(e.target, `Subjective mark cannot exceed full mark (${formatMarkVal(maxAllowed)})`);
+              return;
+            }
+
+            entry.subjective = raw;
+            entry.lastValidSubj = raw;
             updateSubjRowTotal(idx);
           });
+
           inp.addEventListener('keydown', e => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -3986,7 +4089,7 @@
         }
       }
 
-      async function handleSubjPdfUpload(file) {
+      async function handleSubjPdfUpload(file, appendMode = false) {
         if (!file) return;
         if (!window.pdfjsLib) {
           showToast('PDF library still loading. Please try again.');
@@ -3996,25 +4099,31 @@
           els.subjStatus.textContent = `Reading ${file.name}...`;
           const buf = await file.arrayBuffer();
           const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-          const entries = [];
+          const newEntries = [];
 
           for (let p = 1; p <= pdf.numPages; p++) {
             els.subjStatus.textContent = `Extracting student info — page ${p} of ${pdf.numPages}...`;
             const page = await pdf.getPage(p);
             const content = await page.getTextContent();
             const text = extractOrderedPdfPageText(content);
-            entries.push(parseReportPageInfo(text, p));
+            newEntries.push(parseReportPageInfo(text, p, pdf));
           }
 
-          subjState.pdfDoc = pdf;
-          subjState.fileName = file.name.replace(/\.pdf$/i, '');
-          subjState.entries = entries;
-          els.subjStatus.textContent = `Loaded ${entries.length} student page(s) from ${file.name}. Enter Subjective marks below.`;
-          renderSubjTable();
-
-          // Focus the first Subjective input for fast entry
-          const firstInp = els.subjTableBody.querySelector('.subj-mark-inp[data-idx="0"]');
-          if (firstInp) firstInp.focus();
+          if (appendMode && subjState.entries.length > 0) {
+            const startIdx = subjState.entries.length;
+            subjState.entries.push(...newEntries);
+            els.subjStatus.textContent = `Appended ${newEntries.length} page(s) from ${file.name} (Total: ${subjState.entries.length} students).`;
+            renderSubjTable();
+            const firstNewInp = els.subjTableBody.querySelector(`.subj-mark-inp[data-idx="${startIdx}"]`);
+            if (firstNewInp) firstNewInp.focus();
+          } else {
+            subjState.fileName = file.name.replace(/\.pdf$/i, '').replace(/_With_Subjective$/i, '');
+            subjState.entries = newEntries;
+            els.subjStatus.textContent = `Loaded ${newEntries.length} student page(s) from ${file.name}. Enter Subjective marks below.`;
+            renderSubjTable();
+            const firstInp = els.subjTableBody.querySelector('.subj-mark-inp[data-idx="0"]');
+            if (firstInp) firstInp.focus();
+          }
         } catch (err) {
           console.error(err);
           els.subjStatus.textContent = '';
@@ -4023,10 +4132,28 @@
       }
 
       async function exportUpdatedSubjectivePDF() {
-        if (!subjState.pdfDoc || !subjState.entries.length) return;
+        if (!subjState.entries.length) return;
         if (!window.jspdf || !window.jspdf.jsPDF) {
           showToast('PDF generator still loading. Check internet connection.');
           return;
+        }
+
+        const subjMax = getSubjMax();
+        // Final guard: block export if any mark exceeds full mark
+        for (let i = 0; i < subjState.entries.length; i++) {
+          const e = subjState.entries[i];
+          if (e.objective > 50 || e.objective < 0) {
+            showToast(`Row ${i + 1}: Objective mark cannot exceed 50`);
+            return;
+          }
+          const subRaw = String(e.subjective ?? '').trim();
+          if (subRaw !== '' && Number.isFinite(parseFloat(subRaw))) {
+            const sv = parseFloat(subRaw);
+            if (sv < 0 || (subjMax !== null && sv > subjMax)) {
+              showToast(`Row ${i + 1}: Subjective mark cannot exceed ${formatMarkVal(subjMax)}`);
+              return;
+            }
+          }
         }
 
         const totalPages = subjState.entries.length;
@@ -4043,7 +4170,6 @@
           const rcY = 241.5;
           const rcH = 18;
           const rcW = contentW / 3;
-          const subjMax = getSubjMax();
 
           for (let i = 0; i < totalPages; i++) {
             if (i > 0) doc.addPage();
@@ -4051,7 +4177,7 @@
             els.subjStatus.textContent = `Generating updated PDF (${i + 1} / ${totalPages})...`;
 
             // Render original report card page cleanly at high resolution
-            const page = await subjState.pdfDoc.getPage(entry.pageNum);
+            const page = await entry.pdfDoc.getPage(entry.pageNum);
             const viewport = page.getViewport({ scale: 2.2 });
             const c = document.createElement('canvas');
             c.width = viewport.width;
@@ -4069,7 +4195,7 @@
             const col1X = margin + rcW;
             const col2X = margin + rcW * 2;
 
-            // Update Objective box (in case teacher adjusted it)
+            // Update Objective box (in case teacher corrected it)
             doc.setFillColor(248, 250, 252);
             doc.rect(col0X + 0.6, rcY + 6.5, rcW - 1.2, rcH - 7.0, 'F');
             doc.setFont('helvetica', 'bold');
@@ -4106,7 +4232,7 @@
 
           const outName = `${subjState.fileName || 'OMR_Report'}_With_Subjective.pdf`;
           doc.save(outName);
-          els.subjStatus.textContent = `Downloaded ${outName}`;
+          els.subjStatus.textContent = `Downloaded ${outName} — you can still edit marks above and re-download anytime.`;
           showToast(`Downloaded ${outName}`);
         } catch (err) {
           console.error(err);
@@ -4120,19 +4246,19 @@
         const subjMax = getSubjMax();
         const totalMax = subjMax ? (50 + subjMax) : null;
         const headers = [
-          'Page', 'Roll No', 'Student Name', 'Objective (/50)',
+          'Sl No', 'Roll No', 'Student Name', 'Objective (/50)',
           subjMax ? `Subjective (/${formatMarkVal(subjMax)})` : 'Subjective',
           totalMax ? `Total (/${formatMarkVal(totalMax)})` : 'Total',
           'Percentage'
         ];
         const rows = [headers.join(',')];
-        subjState.entries.forEach(e => {
+        subjState.entries.forEach((e, idx) => {
           const tot = computeTotalText(e);
           const pct = (tot.totalNum !== null && totalMax)
             ? ((tot.totalNum / totalMax) * 100).toFixed(1) + '%'
             : '';
           rows.push([
-            e.pageNum,
+            idx + 1,
             `"${String(e.roll || '').replace(/"/g, '""')}"`,
             `"${String(e.name || '').replace(/"/g, '""')}"`,
             formatMarkVal(e.objective),
@@ -4154,24 +4280,59 @@
         showToast('Exported Final Marks CSV');
       }
 
+      els.correctObjStep3Btn.addEventListener('click', () => {
+        els.breakdownGrid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showToast('Tap any question chip below to correct its Objective mark');
+      });
+
+      els.toggleEditObjBtn.addEventListener('click', () => {
+        subjState.editObjective = !subjState.editObjective;
+        renderSubjTable();
+        if (subjState.editObjective && subjState.entries.length) {
+          showToast('Objective marks unlocked (max 50)');
+        }
+      });
+
       els.jumpSubjBtn.addEventListener('click', () => {
         els.subjectiveSection.scrollIntoView({ behavior: 'smooth' });
       });
 
       els.subjPdfInput.addEventListener('change', e => {
         if (e.target.files && e.target.files[0]) {
-          handleSubjPdfUpload(e.target.files[0]);
+          handleSubjPdfUpload(e.target.files[0], false);
+          e.target.value = '';
+        }
+      });
+
+      els.appendSubjPdfInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files[0]) {
+          handleSubjPdfUpload(e.target.files[0], true);
           e.target.value = '';
         }
       });
 
       els.subjMaxInput.addEventListener('input', () => {
-        subjState.entries.forEach((_, idx) => updateSubjRowTotal(idx));
+        updateSubjHeaderLabel();
+        const maxAllowed = getSubjMax();
+        let clampedAny = false;
+        subjState.entries.forEach((entry, idx) => {
+          const val = parseFloat(entry.subjective);
+          if (maxAllowed !== null && Number.isFinite(val) && val > maxAllowed) {
+            entry.subjective = formatMarkVal(maxAllowed);
+            entry.lastValidSubj = entry.subjective;
+            clampedAny = true;
+          }
+          updateSubjRowTotal(idx);
+        });
+        if (clampedAny) {
+          renderSubjTable();
+          showToast(`Adjusted entries exceeding new Subjective Full Mark (${formatMarkVal(maxAllowed)})`);
+        }
       });
 
       els.clearSubjPdfBtn.addEventListener('click', () => {
-        subjState.pdfDoc = null;
         subjState.fileName = '';
+        subjState.editObjective = false;
         subjState.entries = [];
         els.subjStatus.textContent = '';
         renderSubjTable();
